@@ -1,0 +1,15 @@
+interface:
+  display_name: "Unity C# DebugMCP Setup"
+  short_description: "Set up VS Code and DebugMCP for agent-driven Unity C# debugging."
+  default_prompt: "Use $unity-csharp-debugmcp-setup to install, configure, and verify coding-agent Unity C# debugging."
+
+dependencies:
+  tools:
+    - type: "mcp"
+      value: "debugmcp"
+      description: "DebugMCP VS Code debugger bridge at http://localhost:3001/mcp"
+      transport: "streamable_http"
+      url: "http://localhost:3001/mcp"
+
+policy:
+  allow_implicit_invocation: true
