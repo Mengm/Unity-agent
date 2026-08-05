@@ -1,6 +1,6 @@
 # Unity Memory Profiler .snap Entry Types
 
-Complete list of 76 entry types in index order. The index determines the chapter position in the directory.
+Complete list of 88 entry types used by snapshot format 16, in index order. The index determines the chapter position in the directory.
 
 | Idx | Entry Name | Format |
 |-----|-----------|--------|
@@ -100,7 +100,8 @@ Complete list of 76 entry types in index order. The index determines the chapter
 - `entry_size = 8`: read as `uint64` (little-endian `<Q`)
 - `entry_size = 2`: read as `uint16` (little-endian `<H`)
 - `entry_size = 1`: read as `uint8` (`B`)
-- For signed integers (like NativeTypeArrayIndex): read as `int32` (`<i`)
+- Signed fields must use their semantic type rather than only their width. In format 16, `NativeObjects_InstanceId`, `Connections_From`, `Connections_To`, and `NativeObjects_GCHandleIndex` are interpreted as `int32` (`<i`); `-1` is used as an invalid GC handle index.
+- `Metadata_RecordDate` is an `int64` count of 100-nanosecond ticks since `0001-01-01T00:00:00Z`, not a UTF-8 string.
 
 ### DynamicSizeArray string reading
 Each entry is a variable-length byte sequence. Decode as UTF-8 with `errors='replace'`. Strip null terminators.

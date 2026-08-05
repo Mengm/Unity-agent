@@ -82,51 +82,47 @@ When engine/game source code is available, investigate root causes:
 ### File Structure
 ```
 [HEAD_SIGNATURE: 0xAEABCDCD (4 bytes, little-endian uint32)]
-[Block data...]
+[Chunk data and block/chapter records...]
 [DIRECTORY_SIGNATURE: 0xCDCDAEAB]
 [Chapter Section Version: 0x20170724]
-[Block Section Version: 0x20170724]
-[Chapter count (uint32)]
-[Chapter entries...]
-[Block count (uint32)]
-[Block entries...]
-[TAIL_SIGNATURE: 0xABCDCDAE]
+[Block section offset (uint64)]
+[Entry type count (uint32)]
+[Chapter record offsets (uint64 * entry type count)]
 [Directory offset (uint64)]
+[TAIL_SIGNATURE: 0xABCDCDAE]
 ```
 
 ### Reading order
 1. Seek to end-of-file minus 12 bytes
-2. Read TAIL_SIGNATURE (uint32) and directory_offset (uint64)
+2. Read directory_offset (uint64), then TAIL_SIGNATURE (uint32)
 3. Seek to directory_offset, read DIRECTORY_SIGNATURE
-4. Read chapter_section_version, block_section_version
-5. Read chapter_count, then chapter entries
-6. Read block_count, then block entries
-7. For each chapter, use its block indices to read actual data
+4. Read chapter_section_version and block_section_offset
+5. Read entry_type_count and the chapter record offsets
+6. Seek to block_section_offset; read block_section_version, block_count, and block record offsets
+7. Read each chapter record and resolve its block index to actual chunk data
 
 ### Block format
 ```
 [chunk_size (uint64)]
-[data (chunk_size bytes)]
+[total_bytes (uint64)]
+[chunk file offsets (uint64 * ceil(total_bytes / chunk_size))]
 ```
 
 ### Chapter formats
 
 **SingleValue** (format=1):
-- header_block_index, data_block_index
-- Data block contains raw bytes (interpret based on entry type)
+- block_index (uint32), entry_size (uint32), block_offset (uint64)
 
 **ConstantSizeArray** (format=2):
-- header_block_index, data_block_index
-- Header: entry_count (uint32), entry_size (uint32)
-- Data: entry_count * entry_size bytes of packed values
+- block_index (uint32), entry_size (uint32), entry_count (uint32)
+- Entry `i` starts at `i * entry_size` in the logical block
 
 **DynamicSizeArray** (format=3):
-- header_block_index, data_block_index, sizes_block_index
-- Header: entry_count (uint32)
-- Sizes: entry_count * uint32 (byte length of each entry)
-- Data: concatenated variable-length entries (typically UTF-8 strings)
+- block_index (uint32), entry_count (uint32)
+- Followed by `entry_count + 1` uint64 logical block offsets
+- Entry `i` spans offsets `[i, i + 1)`
 
-### 76 Entry Types (index order matters)
+### 88 Entry Types (format 16; index order matters)
 
 See `references/entry_types.md` for the complete list. Key entries:
 
@@ -139,9 +135,9 @@ See `references/entry_types.md` for the complete list. Key entries:
 | 10 | NativeObjects_InstanceId | ConstantSizeArray | Instance ID per object |
 | 11 | NativeObjects_Name | DynamicSizeArray | Object name strings |
 | 13 | NativeObjects_Size | ConstantSizeArray | Object size in bytes |
-| 60 | SceneObjects_Name | DynamicSizeArray | Scene names |
-| 67 | NativeGfxResourceReferences_Id | ConstantSizeArray | GFX resource IDs |
-| 68 | NativeGfxResourceReferences_Size | ConstantSizeArray | GFX resource sizes (VRAM) |
+| 62 | SceneObjects_Name | DynamicSizeArray | Scene names |
+| 70 | NativeGfxResourceReferences_Id | ConstantSizeArray | GFX resource IDs |
+| 71 | NativeGfxResourceReferences_Size | ConstantSizeArray | GFX resource sizes (VRAM) |
 
 ## Key Analysis Patterns
 
