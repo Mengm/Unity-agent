@@ -1,0 +1,23 @@
+{
+  "skill_name": "gdc-session-to-lark-doc",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "从 https://gdc-search.github.io/#/26/pg/1035967/ 继续提取 GDC 会话资料，并整理成飞书文档。每页 slide 要作为图片贴入，下面放英文原文和中文翻译。",
+      "expected_output": "The assistant should use the GDC session extraction workflow, discover slide/caption resources rather than relying on SPA shell text, put the original GDC Search source URL at the beginning of the document, render slides as images, compress them before insertion, and structure the Feishu document with Slider headings, images, English blockquotes, Chinese paragraphs, and blank lines after bilingual pairs.",
+      "files": []
+    },
+    {
+      "id": 2,
+      "prompt": "这个 GDC 文档里有些译文对不上，还有一些没有翻译。请逐段校对并修正。",
+      "expected_output": "The assistant should treat paragraph-level translation proofreading as a separate stage, extract English blockquote plus following Chinese paragraph pairs, preferably launch a fresh subagent (Agent tool) for review, apply corrections with precise block edits, and verify no suspicious Chinese paragraphs remain.",
+      "files": []
+    },
+    {
+      "id": 3,
+      "prompt": "帮我把现有 GDC 飞书文档简化结构：删除时间范围表格，时间放到 Slider 标题里，按逻辑章节重新组织，并保留图片。",
+      "expected_output": "The assistant should preserve embedded image resources, use precise Feishu block edits instead of overwrite, move time ranges into Slider XX [time] headings, remove obsolete tables/labels, create logical h1 chapters with summaries, and verify images and slider headings remain consistent.",
+      "files": []
+    }
+  ]
+}
