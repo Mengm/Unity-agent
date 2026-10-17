@@ -1,0 +1,4 @@
+interface:
+  display_name: "Ticket Orchestrator"
+  short_description: "Run external Matt tickets serially"
+  default_prompt: "Use $ticket-orchestrator to run the ready external tickets serially in one shared workspace."

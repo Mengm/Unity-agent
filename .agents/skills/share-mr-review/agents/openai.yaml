@@ -1,0 +1,4 @@
+interface:
+  display_name: "Share MR for Review"
+  short_description: "Share an MR to Feishu and @ a reviewer"
+  default_prompt: "Use $share-mr-review to post my MR in a Feishu group and @ the requested reviewer."

@@ -1,0 +1,3 @@
+interface:
+  display_name: "Unity Parallel Submit Pass"
+  short_description: "扫描并优化管线 C# Pass 的并行提交阻塞点"

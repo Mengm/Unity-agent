@@ -1,0 +1,7 @@
+interface:
+  display_name: "Setup Matt Pocock Skills"
+  short_description: "Configure external-only project artifacts"
+  default_prompt: "Use $setup-matt-pocock-skills to configure this project with external-only Matt workflow artifacts."
+
+policy:
+  allow_implicit_invocation: false

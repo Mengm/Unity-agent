@@ -1,0 +1,4 @@
+interface:
+  display_name: "Unity 包体 Profiler 采集"
+  short_description: "Capture Windows Player Profiler data with a headless receiver"
+  default_prompt: "Use $unity-player-profiler-capture to capture 120 frames from my running Windows Unity package and save the Profiler .data with its provenance."

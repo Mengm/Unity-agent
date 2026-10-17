@@ -1,0 +1,4 @@
+interface:
+  display_name: "飞书拉群通知"
+  short_description: "机器人建飞书群、拉入指定成员并原生 @ 后发送消息"
+  default_prompt: "Use $lark-group-notify to create or reuse a Feishu group, add the requested people, and send a bot message that truly @mentions them."

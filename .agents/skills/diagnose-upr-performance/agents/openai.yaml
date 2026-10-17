@@ -1,0 +1,4 @@
+interface:
+  display_name: "UPR 性能根因分析"
+  short_description: "分析 UPR 报告、60 FPS 预算和相邻帧波动，保留可复核的根因证据"
+  default_prompt: "使用 $diagnose-upr-performance 分析这份 UPR 报告的帧预算、卡顿和线程等待，并给出有证据支持的根因与优化顺序。"

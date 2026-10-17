@@ -1,0 +1,4 @@
+interface:
+  display_name: "IL2CPP GameAssembly Hotfix"
+  short_description: "Safely patch generated IL2CPP C++ and rebuild GameAssembly.dll"
+  default_prompt: "Use $il2cpp-gameassembly-hotfix to patch generated IL2CPP C++ and produce a GameAssembly.dll hotfix."

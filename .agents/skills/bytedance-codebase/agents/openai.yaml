@@ -1,0 +1,4 @@
+interface:
+  display_name: "ByteDance Codebase"
+  short_description: "Codebase MR/repo/diff/file/snippet/CI via bytedcli"
+  default_prompt: "Use $bytedance-codebase to inspect a Codebase repo/MR/snippet or diagnose CI failures."
