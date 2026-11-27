@@ -7,7 +7,7 @@ description: Unity/JN Workflow 打包流程助手。Use when working on Atom Uni
 
 ## Core Rules
 
-- 先叠加使用 `jn-workflow-log-diagnosis` 的通用网页访问、状态判定、Jenkins 日志下载和大日志扫描流程；本 skill 只补充 Unity 客户端打包领域判断。
+- 先叠加使用 `alfred-issue-analysis` 的构建状态查询、Jenkins 日志下载和大日志扫描流程；本 skill 只补充 Unity 客户端打包领域判断。
 - 面向用户默认用简体中文说明结论。
 - 操作 JN Workflow/Alfred 这类登录态网页时，先加载并使用 `chrome:Chrome`。不要用命令行读取 Cookie、浏览器 Profile 或会话存储。
 - 触发新打包前必须向用户确认；只读查看列表、详情、日志、下载日志不需要确认。

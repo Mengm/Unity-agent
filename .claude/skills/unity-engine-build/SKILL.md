@@ -7,7 +7,7 @@ description: Unity 引擎编译与构建日志诊断助手。Use when inspecting
 
 ## Coordination
 
-- 先使用 `jn-workflow-log-diagnosis` 的通用流程访问 JN Workflow/Jenkins、判定状态、下载日志、扫描大文件。
+- 先使用 `alfred-issue-analysis` 查询 Alfred 构建状态、下载日志和扫描大文件。
 - 本 skill 只补充 Unity 引擎编译领域判断。
 - 使用 `chrome:Chrome` 访问登录态网页；触发新构建、停止构建、重试构建前必须确认。
 

@@ -60,7 +60,7 @@
 | [download-install-apk](download-install-apk/SKILL.md) | 下载 Android APK，并按需通过 adb 安装到设备。 |
 | [download-run-pc-zip](download-run-pc-zip/SKILL.md) | 下载 PC 包、解压并启动包内程序。 |
 | [il2cpp-gameassembly-hotfix](il2cpp-gameassembly-hotfix/SKILL.md) | 修补已有 IL2CPP 生成代码并重建 GameAssembly.dll。 |
-| [jn-workflow-log-diagnosis](jn-workflow-log-diagnosis/SKILL.md) | 查看 JN Workflow / Alfred / Jenkins 状态与构建日志。 |
+| [alfred-issue-analysis](alfred-issue-analysis/SKILL.md) | 通过 Alfred OpenAPI 查询构建状态、下载日志与产物并定位失败原因。 |
 | [report-shadercompile-errors](report-shadercompile-errors/SKILL.md) | 收集并定位 Shader 编译失败、平台与关键字变体。 |
 | [unity-build-packaging](unity-build-packaging/SKILL.md) | 操作 Unity / JN Workflow 的打包与升级验证流程。 |
 | [unity-engine-build](unity-engine-build/SKILL.md) | 查询引擎构建状态并分析编译日志。 |
@@ -173,5 +173,3 @@
 部分 skill 保留 Claude 的调用选项或额外元数据；Codex 简版 `quick_validate.py` 会把其中一些字段报告为不支持。项目注册、个人配置、CLI、MCP 和登录态等外部依赖仍按各 skill 的说明准备。
 
 工程流程共享的 [External Project Artifacts](PROJECT-ARTIFACTS.md) 协议和 `scripts/resolve-project-artifacts.ps1` 已一并补齐。
-
-原有 `jn-workflow-log-diagnosis/SKILL.md` 的 description 含未加引号的冒号，严格 YAML 解析会失败；本次同步保留了该原有文件。
