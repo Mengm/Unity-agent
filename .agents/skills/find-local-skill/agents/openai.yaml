@@ -1,0 +1,4 @@
+interface:
+  display_name: "查找本机技能"
+  short_description: "从本机 Unity-agent 仓库查找可复用技能"
+  default_prompt: "使用 $find-local-skill 查找适合当前任务的本机技能。"

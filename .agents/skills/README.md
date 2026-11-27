@@ -1,6 +1,6 @@
 # Skill 分类索引
 
-共 **82 个 skill，10 类用途**。点击名称可打开对应的 `SKILL.md`。
+共 **83 个 skill，10 类用途**。点击名称可打开对应的 `SKILL.md`。
 
 每个 skill 保持在 `skills/<skill-name>/SKILL.md`，分类通过本索引导航。
 
@@ -15,7 +15,7 @@
 | [飞书协作](#lark) | 12 |
 | [字节内部平台](#bytedance) | 4 |
 | [知识沉淀、学习与沟通](#knowledge) | 8 |
-| [Skill 与 Agent 工具](#agent-tools) | 7 |
+| [Skill 与 Agent 工具](#agent-tools) | 8 |
 
 <a id="planning"></a>
 
@@ -161,6 +161,7 @@
 
 | Skill | 用途 |
 |---|---|
+| [find-local-skill](find-local-skill/SKILL.md) | 在本机通用技能库中按名称或关键词查找可复用流程。 |
 | [find-skills](find-skills/SKILL.md) | 发现内部或开源注册表中的可安装 skill。 |
 | [setup-matt-pocock-skills](setup-matt-pocock-skills/SKILL.md) | 配置工程 skill 所需的项目注册、任务与文档存储。 |
 | [skill-creator](skill-creator/SKILL.md) | 创建、修改、评估并改进 skill。 |

@@ -1,0 +1,141 @@
+"""Find enabled skills in the local Unity-agent checkout."""
+
+import argparse
+import json
+import os
+import sys
+import tomllib
+from pathlib import Path
+
+try:
+    import yaml
+except ModuleNotFoundError:
+    sys.exit("find-local-skill requires PyYAML in the Python environment.")
+
+
+def read_settings(path: Path) -> tuple[Path, set[str]]:
+    try:
+        settings = json.loads(path.read_text(encoding="utf-8-sig"))
+        repository = Path(settings["repository"]).expanduser()
+        excluded = settings.get("excluded_names", [])
+        if not repository.is_absolute():
+            raise ValueError("repository must be an absolute path")
+        if not isinstance(excluded, list) or not all(isinstance(name, str) for name in excluded):
+            raise ValueError("excluded_names must be a list of skill names")
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        raise ValueError(f"Configure the local skill repository in {path}") from error
+
+    skill_root = (repository / ".agents" / "skills").resolve()
+    if not skill_root.is_dir():
+        raise ValueError(f"Skill directory not found: {skill_root}")
+    return skill_root, {name.casefold() for name in excluded}
+
+
+def read_codex_rules(cwd: Path) -> list[dict]:
+    codex_home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
+    configs = [codex_home / "config.toml"]
+    ancestors = (cwd, *cwd.parents)
+    for depth, ancestor in enumerate(ancestors):
+        if (ancestor / ".git").exists():
+            configs.extend(path / ".codex" / "config.toml" for path in reversed(ancestors[:depth + 1]))
+            break
+    else:
+        configs.append(cwd / ".codex" / "config.toml")
+
+    rules = []
+    for config in configs:
+        if config.is_file():
+            try:
+                with config.open("rb") as stream:
+                    rules.extend(tomllib.load(stream).get("skills", {}).get("config", []))
+            except (OSError, tomllib.TOMLDecodeError) as error:
+                raise ValueError(f"Could not read skill settings in {config}") from error
+    return rules
+
+
+def is_enabled(name: str, path: Path, rules: list[dict]) -> bool:
+    enabled = True
+    for rule in rules:
+        if "name" in rule:
+            matches = isinstance(rule["name"], str) and rule["name"].casefold() == name.casefold()
+        else:
+            selector = rule.get("path")
+            matches = isinstance(selector, str) and Path(selector).expanduser().resolve() == path
+        if matches and isinstance(rule.get("enabled"), bool):
+            enabled = rule["enabled"]
+    return enabled
+
+
+def read_frontmatter(path: Path) -> dict:
+    with path.open(encoding="utf-8-sig") as stream:
+        if stream.readline().rstrip("\r\n") != "---":
+            return {}
+        lines = []
+        for line in stream:
+            if line.rstrip("\r\n") == "---":
+                return yaml.safe_load("".join(lines)) or {}
+            lines.append(line)
+    return {}
+
+
+def find_skills(root: Path, excluded: set[str], rules: list[dict], args: argparse.Namespace) -> list[dict]:
+    requested = args.name.removeprefix("$").casefold() if args.name else None
+    terms = {word.strip().casefold() for word in args.keywords or [] if word.strip()}
+    ranked = []
+    for entry in sorted(root.glob("*/SKILL.md")):
+        path = entry.resolve()
+        if not path.is_relative_to(root):
+            continue
+        try:
+            metadata = read_frontmatter(path)
+            name = metadata.get("name")
+            description = metadata.get("description")
+            if not isinstance(name, str) or not isinstance(description, str):
+                continue
+            key = name.casefold()
+            if key == "find-local-skill" or key in excluded or not is_enabled(name, path, rules):
+                continue
+            if requested:
+                if key != requested:
+                    continue
+                score = (1, 1)
+            else:
+                text = description.casefold()
+                score = (sum(word in key or word in text for word in terms), sum(word in key for word in terms))
+                if not score[0]:
+                    continue
+                interface = path.parent / "agents" / "openai.yaml"
+                if interface.is_file():
+                    policy = (yaml.safe_load(interface.read_text(encoding="utf-8-sig")) or {}).get("policy", {})
+                    if policy.get("allow_implicit_invocation") is False:
+                        continue
+        except (OSError, UnicodeError, yaml.YAMLError, AttributeError):
+            print(f"Skipped unreadable skill metadata: {entry}", file=sys.stderr)
+            continue
+        ranked.append((score, name, {"name": name, "description": description, "path": str(path)}))
+
+    ranked.sort(key=lambda item: (-item[0][0], -item[0][1], item[1]))
+    return [item[2] for item in ranked[:args.limit]]
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    search = parser.add_mutually_exclusive_group(required=True)
+    search.add_argument("--name", help="Exact name explicitly requested by the user")
+    search.add_argument("--keywords", nargs="+", help="Distinctive words from the requested task")
+    parser.add_argument("--config", type=Path, default=Path.home() / ".agents" / "find-local-skill.json")
+    parser.add_argument("--limit", type=int, choices=range(1, 11), default=5, metavar="1-10")
+    args = parser.parse_args()
+    try:
+        root, excluded = read_settings(args.config)
+        rules = read_codex_rules(Path.cwd())
+        results = find_skills(root, excluded, rules, args)
+    except (OSError, ValueError) as error:
+        print(error, file=sys.stderr)
+        return 2
+    print(json.dumps(results, ensure_ascii=False, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
