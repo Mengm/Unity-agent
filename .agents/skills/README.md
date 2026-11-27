@@ -1,6 +1,6 @@
 # Skill 分类索引
 
-共 **77 个 skill，10 类用途**。点击名称可打开对应的 `SKILL.md`。
+共 **78 个 skill，10 类用途**。点击名称可打开对应的 `SKILL.md`。
 
 每个 skill 保持在 `skills/<skill-name>/SKILL.md`，分类通过本索引导航。
 
@@ -10,7 +10,7 @@
 | [架构设计与代码质量](#engineering) | 8 |
 | [Unity 构建发布与包体操作](#build) | 7 |
 | [性能采集与内存分析](#performance) | 5 |
-| [图形渲染与资源检查](#graphics) | 6 |
+| [图形渲染与资源检查](#graphics) | 7 |
 | [调试、崩溃与设备排障](#debugging) | 9 |
 | [飞书协作](#lark) | 12 |
 | [字节内部平台](#bytedance) | 4 |
@@ -83,6 +83,7 @@
 
 | Skill | 用途 |
 |---|---|
+| [dxgi-flicker-capture](dxgi-flicker-capture/SKILL.md) | 录制 Windows 游戏画面，并逐帧筛查闪烁。 |
 | [jnfs-package-inspect](jnfs-package-inspect/SKILL.md) | 分析 JNFS 包体资源占用及 SVT / Streaming 分布。 |
 | [rdc-cli](rdc-cli/SKILL.md) | 通过命令行分析 RenderDoc .rdc、Draw Call 与 Shader。 |
 | [renderdoc-analyze](renderdoc-analyze/SKILL.md) | 通过 RenderDoc MCP 定位画面异常与渲染问题。 |

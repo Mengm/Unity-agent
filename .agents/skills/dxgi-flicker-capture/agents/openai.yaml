@@ -1,0 +1,4 @@
+interface:
+  display_name: "DXGI 闪烁录制与分析"
+  short_description: "录制 Windows 游戏画面，连续分段保存并逐帧筛查闪烁候选"
+  default_prompt: "使用 $dxgi-flicker-capture 录制当前游戏画面并逐帧检查闪烁，保留原始时间戳和候选证据。"
