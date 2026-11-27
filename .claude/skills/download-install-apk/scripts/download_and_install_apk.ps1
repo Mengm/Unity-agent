@@ -1,72 +1,37 @@
 param(
     [string]$PageUrl,
-
-    [Parameter(Mandatory = $true)]
-    [string]$FileName,
-
+    [Parameter(Mandatory=$true)][string]$FileName,
     [string[]]$DownloadDirs,
-
     [string]$Serial,
-
     [switch]$AllowDowngrade,
-
     [switch]$OpenPage,
-
+    [switch]$Install,
     [switch]$DryRunInstall,
-
-    [int]$TimeoutSeconds = 900
+    [ValidateRange(1,86400)][int]$TimeoutSeconds = 900,
+    [datetime]$StartedAfterUtc = [datetime]::MinValue
 )
-
 $ErrorActionPreference = 'Stop'
-$scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
-
-if ($OpenPage -and $PageUrl) {
-    Write-Output "Opening page: $PageUrl"
+if ($AllowDowngrade -and -not ($Install -or $DryRunInstall)) {
+    throw '-AllowDowngrade requires -Install or -DryRunInstall.'
+}
+if ($OpenPage) {
+    if (-not $PageUrl) { throw '-OpenPage requires -PageUrl.' }
     Start-Process $PageUrl
 }
-
-Write-Output 'If the page requires authentication, use the already logged-in browser/plugin to click the exact APK download button once.'
-Write-Output 'After that click, do not click any other download control unless this script times out and the user approves a retry.'
-
-$findArgs = @(
-    '-ExecutionPolicy', 'Bypass',
-    '-File', (Join-Path $scriptDir 'find_apk_download.ps1'),
-    '-FileName', $FileName,
-    '-TimeoutSeconds', $TimeoutSeconds
-)
-if ($DownloadDirs -and $DownloadDirs.Count -gt 0) {
-    $findArgs += '-DownloadDirs'
-    $findArgs += $DownloadDirs
-}
-
-$findOutput = & powershell @findArgs
-$findCode = $LASTEXITCODE
-$findOutput | ForEach-Object { Write-Output $_ }
-if ($findCode -ne 0) {
-    exit $findCode
-}
-
+Write-Host 'Use the authenticated browser to click the exact APK once; an absent event is not a reason to click again.'
+$findArgs = @{ FileName=$FileName; TimeoutSeconds=$TimeoutSeconds; StartedAfterUtc=$StartedAfterUtc }
+if ($DownloadDirs) { $findArgs.DownloadDirs = $DownloadDirs }
+$findOutput = & (Join-Path $PSScriptRoot 'find_apk_download.ps1') @findArgs
+$findOutput | Write-Output
 $apkLine = $findOutput | Where-Object { $_ -like 'APK_PATH=*' } | Select-Object -Last 1
-if (-not $apkLine) {
-    Write-Error 'Download completed but APK_PATH was not reported.'
-    exit 1
+if (-not $apkLine) { throw 'Monitor did not return APK_PATH.' }
+if (-not ($Install -or $DryRunInstall)) {
+    Write-Output 'INSTALL_STATUS=not-requested'
+    return
 }
-$apkPath = $apkLine.Substring('APK_PATH='.Length)
-
-$installArgs = @(
-    '-ExecutionPolicy', 'Bypass',
-    '-File', (Join-Path $scriptDir 'install_apk.ps1'),
-    '-ApkPath', $apkPath
-)
-if ($Serial) {
-    $installArgs += @('-Serial', $Serial)
-}
-if ($AllowDowngrade) {
-    $installArgs += '-AllowDowngrade'
-}
-if ($DryRunInstall) {
-    $installArgs += '-DryRun'
-}
-
+$installArgs = @('-NoProfile','-ExecutionPolicy','Bypass','-File',(Join-Path $PSScriptRoot 'install_apk.ps1'),'-ApkPath',$apkLine.Substring(9))
+if ($Serial) { $installArgs += @('-Serial',$Serial) }
+if ($AllowDowngrade) { $installArgs += '-AllowDowngrade' }
+if ($DryRunInstall) { $installArgs += '-DryRun' }
 & powershell @installArgs
-exit $LASTEXITCODE
+if ($LASTEXITCODE -ne 0) { throw "APK installation/check failed with exit code $LASTEXITCODE" }
