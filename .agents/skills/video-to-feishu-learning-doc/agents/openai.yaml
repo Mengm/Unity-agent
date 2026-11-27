@@ -1,0 +1,4 @@
+interface:
+  display_name: "Video To Feishu Learning Doc"
+  short_description: "Turn teaching videos into Feishu learning docs."
+  default_prompt: "Use $video-to-feishu-learning-doc to turn this teaching video URL into a high-fidelity study document and publish it to Feishu."

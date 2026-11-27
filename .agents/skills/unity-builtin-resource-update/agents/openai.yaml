@@ -1,0 +1,4 @@
+interface:
+  display_name: "Unity 引擎内置资源更新"
+  short_description: "跨平台重建和替换 Unity 内置资源，验证加载、打包集成与回滚"
+  default_prompt: "使用 $unity-builtin-resource-update 更新目标平台的 Unity 内置 Shader 或序列化资源，选择合适的部署方式并验证实际加载结果。"

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Windows 上的 Gemini 与 Antigravity 分流"
+  short_description: "配置和验证 Gemini、Antigravity 的 Windows 公司代理分流"
+  default_prompt: "用 $windows-google-ai-proxy 为这台 Windows 配置 Gemini 和 Antigravity 的公司代理分流，并验证实际对话。"

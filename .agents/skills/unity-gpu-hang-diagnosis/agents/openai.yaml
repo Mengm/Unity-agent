@@ -1,0 +1,4 @@
+interface:
+  display_name: "Unity GPU 挂起排查"
+  short_description: "追踪 Unity D3D12 GPU 挂起的提交、资源与驻留证据链"
+  default_prompt: "使用 $unity-gpu-hang-diagnosis 分析这次 GPU 挂起，定位实际提交与资源保护的断点，并按授权范围验证修复。"

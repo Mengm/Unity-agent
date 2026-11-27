@@ -1,6 +1,6 @@
 # Skill 分类索引
 
-共 **78 个 skill，10 类用途**。点击名称可打开对应的 `SKILL.md`。
+共 **82 个 skill，10 类用途**。点击名称可打开对应的 `SKILL.md`。
 
 每个 skill 保持在 `skills/<skill-name>/SKILL.md`，分类通过本索引导航。
 
@@ -8,13 +8,13 @@
 |---|---:|
 | [需求规划与任务执行](#planning) | 12 |
 | [架构设计与代码质量](#engineering) | 8 |
-| [Unity 构建发布与包体操作](#build) | 7 |
+| [Unity 构建发布与包体操作](#build) | 8 |
 | [性能采集与内存分析](#performance) | 5 |
 | [图形渲染与资源检查](#graphics) | 7 |
-| [调试、崩溃与设备排障](#debugging) | 9 |
+| [调试、崩溃与设备排障](#debugging) | 11 |
 | [飞书协作](#lark) | 12 |
 | [字节内部平台](#bytedance) | 4 |
-| [知识沉淀、学习与沟通](#knowledge) | 7 |
+| [知识沉淀、学习与沟通](#knowledge) | 8 |
 | [Skill 与 Agent 工具](#agent-tools) | 7 |
 
 <a id="planning"></a>
@@ -62,6 +62,7 @@
 | [il2cpp-gameassembly-hotfix](il2cpp-gameassembly-hotfix/SKILL.md) | 修补已有 IL2CPP 生成代码并重建 GameAssembly.dll。 |
 | [alfred-issue-analysis](alfred-issue-analysis/SKILL.md) | 通过 Alfred OpenAPI 查询构建状态、下载日志与产物并定位失败原因。 |
 | [report-shadercompile-errors](report-shadercompile-errors/SKILL.md) | 收集并定位 Shader 编译失败、平台与关键字变体。 |
+| [unity-builtin-resource-update](unity-builtin-resource-update/SKILL.md) | 重建、部署并验证 Unity 引擎内置资源。 |
 | [unity-build-packaging](unity-build-packaging/SKILL.md) | 操作 Unity / JN Workflow 的打包与升级验证流程。 |
 | [unity-engine-build](unity-engine-build/SKILL.md) | 查询引擎构建状态并分析编译日志。 |
 
@@ -104,8 +105,10 @@
 | [local-crash-analysis](local-crash-analysis/SKILL.md) | 离线分析 Unity dump、PDB、Player.log 和崩溃堆栈。 |
 | [unity-csharp-debug](unity-csharp-debug/SKILL.md) | 通过 VS Code Unity 调试器交互调试 C#。 |
 | [unity-csharp-debugmcp-setup](unity-csharp-debugmcp-setup/SKILL.md) | 安装、配置并验证 Unity C# 与 DebugMCP 调试环境。 |
+| [unity-gpu-hang-diagnosis](unity-gpu-hang-diagnosis/SKILL.md) | 排查 Unity D3D12 GPU 挂起、设备丢失与 DXR 驻留问题。 |
 | [unity-hang-analysis](unity-hang-analysis/SKILL.md) | 诊断 Unity Editor 无响应、挂起与低 CPU 卡死。 |
 | [watch-android-logs](watch-android-logs/SKILL.md) | 启动 Android 应用并采集其进程的实时 Logcat。 |
+| [windows-google-ai-proxy](windows-google-ai-proxy/SKILL.md) | 在 Windows 上配置并验证 Gemini 与 Antigravity 的代理分流。 |
 
 <a id="lark"></a>
 
@@ -149,6 +152,7 @@
 | [llm-wiki-capture](llm-wiki-capture/SKILL.md) | 把资料采集、整合到 LLM Wiki。 |
 | [research](research/SKILL.md) | 基于可信一手来源研究问题并记录结果。 |
 | [teach](teach/SKILL.md) | 在工作区中讲解新概念与技能。 |
+| [video-to-feishu-learning-doc](video-to-feishu-learning-doc/SKILL.md) | 将教学视频整理为高保真学习文档，并按需发布到飞书。 |
 | [wait-what](wait-what/SKILL.md) | 重新组织并解释未被理解的上一条说明。 |
 
 <a id="agent-tools"></a>
