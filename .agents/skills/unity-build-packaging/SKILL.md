@@ -24,7 +24,7 @@ Android trunk 打包页示例：
 常用操作：
 
 1. 上例的完整 job 为 `/atom/game/abp_online/atom_trunk/Android_j1_win12`。按 Alfred 助手用 `records` 分页读取最近构建，核对实际分支、参数和构建号。
-2. 仅在已获用户授权的网页触发流程中点顶部 `自定义构建`，检查 `立即构建` 表单参数，用户确认后点 `OK`。
+2. 先用下方 Alfred Token 预检任务权限和表单。仅在用户确认目标和参数后提交一次。
 3. 关键参数通常包括 `P4版本`、`清理增量缓存`、`清理BuildCache`、`开启Patch`、`项目配置区域`、`场景模式`、`引擎版本`、`固定版本号`、`PGO优化打包`、`打包平台`。
 4. 判定状态：
    - `构建成功`：成功，通常有 `查看包体`，流程跑到 `制作patch / 上传GOPS / 创建ADP应用 / 后置任务处理`。
@@ -38,6 +38,23 @@ Android trunk 打包页示例：
 - `打包配置` 对应构建详情的 `payload.__PARAMETERS__`，只展示必要且脱敏的字段。
 - `构建产物` 先查 `artifacts`。需要 ADP 包时，使用对应的 [PC ZIP](../download-run-pc-zip/SKILL.md) 或 [APK](../download-install-apk/SKILL.md) Token 下载流程。
 - 阶段日志里优先搜索 `ERROR`、`Exception`、`Traceback`、`Build Failed`、`CommandInvokationFailure`、`Gradle`、`apk miss`。
+
+## Alfred 打包预检和提交
+
+将 `$alfredSkillDir` 设为同级 `alfred-issue-analysis` 所在目录，`$jobPath` 使用目标任务带前导斜杠的完整路径。预检只读取任务定义。默认不提交。
+
+```powershell
+$buildTool = Join-Path $alfredSkillDir 'scripts/alfred-build.ps1'
+& $buildTool -JobPath $jobPath
+```
+
+用 `alfred-get.ps1` 查询 `/v1/jobs/{编码后的任务路径}`，从 `payload.params` 核对可编辑字段、类型、选项与默认值。不要打印完整配置、隐藏字段或历史构建参数。将用户确认的参数写入仓库外的 UTF-8 JSON 对象，以表单 `key` 为键。`$valuesFile` 指向该文件。
+
+```powershell
+& $buildTool -JobPath $jobPath -ValuesFile $valuesFile
+```
+
+预检只校验任务标志与字段可编辑性。确认参数值、默认值和目标分支符合用户要求。仅在用户明确要求实际打包时对同一条命令追加 `-ConfirmBuild`，向 `POST /v1/jobs/{编码后的任务路径}/execute` 提交一次。按返回的 `queueId` 在 `records` 中核对实际构建号。若超时、缺少队列号或返回异常，先核实队列和记录，禁止自动重试或切到网页再次提交。只有尚未提交且表单必须通过网页操作时，才使用已登录的自定义构建页面。
 
 ## Download Logs
 

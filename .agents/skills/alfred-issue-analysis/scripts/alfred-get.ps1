@@ -12,26 +12,17 @@ $ProgressPreference = 'SilentlyContinue'
 $apiRoot = 'https://api.jn.bytedance.net/alfred'
 $buildPathPattern = '^/v1/jobs/[^/?#\\]+/builds/[0-9]+(?:/(?:raw-log|artifacts(?:/[^?#\\]+)?|nodes/[^/?#\\]+/(?:raw-log|steps(?:/[^/?#\\]+/raw-log)?)))?$'
 $recordsPattern = '^/v1/jobs/[^/?#\\]+/records\?pageNum=[0-9]+&pageSize=[1-9][0-9]{0,2}$'
-if ($Path -cnotmatch $buildPathPattern -and $Path -cnotmatch $recordsPattern) {
-    throw 'Use a documented Alfred records, build, artifact, stage, or raw-log API path.'
+$jobPattern = '^/v1/jobs/%2[Ff][^/?#\\]+$'
+if ($Path -cnotmatch $jobPattern -and $Path -cnotmatch $buildPathPattern -and $Path -cnotmatch $recordsPattern) {
+    throw 'Use a documented Alfred job, records, build, artifact, stage, or raw-log API path.'
 }
 $uri = [uri]($apiRoot + $Path)
 if ($uri.AbsoluteUri -cne ($apiRoot + $Path) -or $Path -match '(?i)%5c|%2e%2e|(?:^|/)\.\.?(?:/|$)') {
     throw 'The normalized URL must point to the specified Alfred API path.'
 }
 
-try {
-    Add-Type -AssemblyName System.Security
-    $store = Join-Path $env:USERPROFILE '.agents/credentials/unity-workflow.json'
-    $config = [IO.File]::ReadAllText($store) | ConvertFrom-Json -ErrorAction Stop
-    if ($config.version -ne 1) { throw 'Unknown credential format' }
-    $blob = [Convert]::FromBase64String($config.protected.alfred)
-    $authorization = [Text.Encoding]::UTF8.GetString([Security.Cryptography.ProtectedData]::Unprotect(
-        $blob, $null, [Security.Cryptography.DataProtectionScope]::CurrentUser))
-} catch {
-    throw 'Run jnpm credentials set alfred or import the encrypted workflow bundle.'
-}
-if ($authorization -cnotmatch '\A[A-Za-z0-9+/]+={0,2}\z') { throw 'Invalid Alfred credential.' }
+. (Join-Path $PSScriptRoot 'alfred-authorization.ps1')
+$authorization = Get-AlfredAuthorization
 $request = @{
     Uri = $uri
     Method = 'Get'

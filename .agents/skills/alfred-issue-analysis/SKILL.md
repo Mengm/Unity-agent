@@ -20,9 +20,13 @@ For a job URL take the full job path after `/jobs` up to `/-/`, with its leading
 ```powershell
 $get = Join-Path $alfredSkillDir 'scripts/alfred-get.ps1'
 $jobName = [uri]::EscapeDataString($jobPath)
+$info = (& $get -Path "/v1/jobs/$jobName" | ConvertFrom-Json).payload
+$info | Select-Object name,executable,disabled
 $records = & $get -Path "/v1/jobs/$jobName/records?pageNum=1&pageSize=10" | ConvertFrom-Json
 $records.payload.list | Select-Object buildId,status,state,createdAt
 ```
+
+For a packaging preflight, follow [Unity build packaging](../unity-build-packaging/SKILL.md). The job form can contain sensitive defaults. Keep the full response private. Leave `alfred-get.ps1` read-only.
 
 Check the requested job, build ID, branch and parameters before choosing a result. Page through `pageNum` as needed. Keep parameters, URLs and full JSON responses private. HTTP 401/403 or a failed envelope requires an access check. Do not send Alfred credentials to Jenkins, ADP or external download hosts.
 
