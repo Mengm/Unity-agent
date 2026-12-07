@@ -5,7 +5,7 @@ description: 负责 Unity 引擎、Packages、T3 的新功能、架构演进、�
 
 # Unity Feature 开发小队
 
-一个任务默认只开本队，已有任务沿用原 `run`。需要其他专业时在同一任务用 `assist`，只派解决当前问题所需的共享角色。Git 同步、分支管理、Codebase MR 和 P4 操作按需用 `vcs --run $run` 派 `unity_vcs_engineer`，仍沿用本任务。纯调查默认不派测试。用例设计可按需请 `unity_tester` 只读协助，正式验收通过 `test` 检查后再派这位共享测试工程师独立执行。
+一个任务默认只开本队，已有任务沿用原 `run`。需要其他专业时在同一任务用 `assist`，只派解决当前问题所需的共享角色。Git 同步、分支管理、Codebase MR 和 P4 操作按需用 `vcs --run $run` 派 `unity_vcs_engineer`，仍沿用本任务。纯调查默认不派测试。用 `assist --assign` 绑定协查版本。`unity_tester` 可只读设计用例，获授权的环境准备和修复前复现用 `prepare-test`。正式验证须通过 `test` 的评审与候选核验。按派工编号登记 `test-result`，主调度独立 `accept` 后 `finish`。具体参数见共用流程。
 
 以用户目标和验收条件组织工作。先读[共用调度与评审流程](references/shared-workflow.md)，安装、升级和迁移见[安装说明](INSTALL.md)。
 

@@ -17,15 +17,16 @@
 
 ### 默认在当前任务协查
 
-例如 Feature 调试中遇到克隆异常，只请崩溃工程师核查调用栈。先取得角色与可续用的 ID，主聊天实际派工或续查。收到真实报告后用同一角色和问题登记。一个 run 可分别记录多名协查者，不改变主责、阶段、作者或批准。
+例如 Feature 调试中遇到克隆异常，只请崩溃工程师核查调用栈。先预览角色与可续用的 ID，实际派工前用 `--assign` 保存版本。收到真实报告后用同一角色和问题登记。一个 run 可分别记录多名协查者，不改变主责、阶段、作者或批准。
 
 ```text
 python $sq assist --run $run --role unity_crash_engineer --question "克隆是否在首绘前失败"
-python $sq assist --run $run --role unity_crash_engineer --question "克隆是否在首绘前失败" --agent-id <实际ID> --report <报告.md> --summary "<证据和缺口>"
+python $sq assist --run $run --role unity_crash_engineer --question "克隆是否在首绘前失败" --assign
+python $sq assist --run $run --role unity_crash_engineer --question "克隆是否在首绘前失败" --assignment-id <派工编号> --agent-id <实际ID> --report <报告.md> --summary "<证据和缺口>"
 python $sq status --run $run
 ```
 
-首条命令只返回派工建议。优先续用 `dispatch.previous_agent_id`，原主责直接续查。可选角色为架构师、性能、崩溃、渲染和测试工程师。测试协查的 `test_design_only` 只允许审阅已有材料、设计用例与判据。开发者仍须通过 `develop`，执行测试仍须通过 `test`。查看 `assists` 中的报告摘要、原始人员 ID 和快照，`ready` 表示报告校验通过，`stale` 需复查版本，`invalid` 需补证。主责汇总后登记自己的调查报告。
+首条命令只预览，第二条返回 `dispatch.assignment_id` 并绑定方案、diff、候选和评审轮次。已知执行者可同时传 `--agent-id`，新派人员取得 ID 后立即执行 `python $sq bind --run $run --assignment-id <编号> --agent-id <实际ID>`。优先续用 `dispatch.previous_agent_id`，原主责直接续查。可选角色为架构师、性能、崩溃、渲染和测试工程师。测试协查的 `test_design_only` 只允许审阅已有材料、设计用例与判据。开发者仍须通过 `develop`，环境准备与修复前复现走 `prepare-test`，正式验证走 `test`。查看 `assists` 中的报告摘要、原始人员 ID 和快照，`ready` 表示报告校验通过，`stale` 需复查版本，`unverified` 表示缺少派工绑定，`invalid` 需补证。主责汇总后登记自己的调查报告。
 
 ### 版本管理
 
@@ -38,7 +39,7 @@ python $sq vcs --run $run --operation mr-create --task "<仓库、源和目标�
 python $sq vcs --run $run --operation p4-shelve --task "<客户端、编号 CL 与文件范围>"
 ```
 
-命令只返回角色和任务意图，不执行版本操作或授予权限。主聊天按 `dispatch.agent_type` 派工或续用原人，给出用户原始要求、工作区、变更范围和操作权限。当前工作区一次只由一人写入。已有 run 收到结果后按原命令追加 `--agent-id <真实ID> --report <脱敏报告> --summary "<前后 SHA、MR 或 CL 及未完成事项>"`，在 `assists` 查看。不得登记凭据或原始认证响应。同步、变基或冲突处理若改变候选版本，交回作者复查差异，按原流程重审受影响的内容。操作成功不能替代代码评审、测试或用户批准。
+命令只返回角色和任务意图，不执行版本操作或授予权限。主聊天按 `dispatch.agent_type` 派工或续用原人，给出用户原始要求、工作区、变更范围和操作权限。当前工作区一次只由一人写入。已有 run 实际派工先追加 `--assign`，收到结果后去掉该参数并追加 `--assignment-id <编号> --agent-id <真实ID> --report <脱敏报告> --summary "<前后 SHA、MR 或 CL 及未完成事项>"`，在 `assists` 查看。不得登记凭据或原始认证响应。同步、变基或冲突处理若改变候选版本，交回作者复查差异，按原流程重审受影响的内容。操作成功不能替代代码评审、测试或用户批准。
 
 ### 例外情况才拆分
 
@@ -54,7 +55,7 @@ python $sq vcs --run $run --operation p4-shelve --task "<客户端、编号 CL �
 | `unity_architect` | Astra / high，依据调研制定方案，回答 Reviewer，确认送审版本。 |
 | `unity_developer` | Astra / high，人工批准后实现，解释实际 Git/P4 diff，必要时修复。 |
 | `unity_vcs_engineer` | Astra / high，使用 bytedance-auth 和 bytedance-codebase 处理认证、分支和 MR，使用 Git 与 P4 客户端操作对应工作区。 |
-| `unity_tester` | Sol / medium，四队共享。纯调查通常不调用，按需只读设计用例。同一 diff 通过评审且验证获授权后独立执行。 |
+| `unity_tester` | Sol / medium，四队共享。按需只读设计用例、准备环境或复现。正式验证核验评审与实际候选，按编号回传证据。 |
 | `unity_performance_engineer` | Astra / high，分析 Profiler、UPR、CPU/GPU 和内存，核实 A/B 收益及长帧回归。 |
 | `unity_crash_engineer` | Astra / high，调查崩溃、卡死、GPU Hang 和对象生命周期，获批后可延续原会话修复。 |
 | `unity_rendering_investigator` | Astra / high，对照异常帧与正常帧，追踪 GPU 事件、Shader、管线参数及引擎提交。 |
@@ -93,10 +94,55 @@ python $sq vcs --run $run --operation p4-shelve --task "<客户端、编号 CL �
    ```text
    python $sq code-review --run $run --root <源码目录> --changes <changes.diff> --author-id <开发者ID> --author-note <本轮原话.md> --author-position agree
    ```
-6. **测试。** 从当前工作区重新生成同格式 diff，运行 `python $sq test --run $run --changes <当前diff>`。四队均使用这条命令。仅按本次返回的 `dispatch.agent_type=unity_tester` 和 `mode=verification` 派独立测试人员，附上匹配的 `changes_sha`。核实其 ID 与实现作者不同，只执行用户授权的验证。历史状态或设计用例不构成测试放行。测试后修改代码须重新评审。交付实际验证和剩余缺口。
+6. **测试。** 有 UPM 目标时先按下文派环境准备。按评审范围重新生成业务 diff，排除已登记的临时包引用，运行 `python $sq test --run $run --changes <当前diff>`。四队均使用这条命令。仅按本次返回的 `dispatch.agent_type=unity_tester` 和 `mode=verification` 或 `regression` 派独立测试人员，附上匹配的 `changes_sha`。核实其 ID 与实现作者不同，只执行用户授权的验证。历史状态或设计用例不构成测试放行。测试后修改代码须重新评审。交付实际验证和剩余缺口。
 
    派发项目内测试时，附上已核实的游戏项目根目录和 Unity 工程目录，以及目标场景或用例、引擎和包版本。让测试工程师从游戏项目根目录读取项目规则，选择并使用匹配的自动化测试 skill。专项问题附原始复现条件和验收指标，由测试工程师独立执行，原主责可协助分析新证据。发现新故障时保存现场，优先请相关角色在当前任务协查。
 
    例如，T3 的项目根包含 `AGENTS.md` 和 `.claude/skills/`，Unity 工程在其 `client/` 下。主城冒烟先按 `qa-env-setup` 从项目根运行只读环境探测 `python .claude/skills/qa-env-setup/scripts/env_probe.py`，核对目标 Editor，再按项目的 `test` 流程进场，以客户端场景就绪和帧推进为据。副本战斗自动化才选 `auto-test`。
 
-恢复调度用 `python $sq status --run $run`。任务目录的 `dialogue/plan/` 和 `dialogue/code-<方案SHA>/` 各存作者 ID、ACP 会话 ID 及每轮作者原话、版本、结论或错误；内容仅留在本机任务目录，包含业务材料时不要随安装包分发。恢复失败、额度不足或输出无效时停在未通过状态，不新建会话假装续聊，不用 Codex 代审。旧单轮任务保留记录；尚未批准的旧方案须经 ACP 讨论，已有的明确批准仍保留；若已有旧代码通过记录，按新流程重新取得 ACP 代码共识才能派测试。
+用 `python $sq status --run $run` 读取最近一次完整状态。任务目录的 `dialogue/plan/` 和 `dialogue/code-<方案SHA>/` 各存作者 ID、ACP 会话 ID 及每轮作者原话、版本、结论或错误；内容仅留在本机任务目录，包含业务材料时不要随安装包分发。恢复失败、额度不足或输出无效时停在未通过状态，不新建会话假装续聊，不用 Codex 代审。旧单轮任务保留记录；尚未批准的旧方案须经 ACP 讨论，已有的明确批准仍保留；若已有旧代码通过记录，按新流程重新取得 ACP 代码共识才能派测试。
+
+## 候选、派工与验收
+
+### 任务范围和版本
+
+- 新任务可加 `--scope "<范围与停止条件>"`、重复的 `--case <必测项>` 和 `--workspace <本地JSON>`。纯调查需要绑定构建、采样或源码时在派工前提供清单。方案评审时用 `plan-review --case` 列全验收项，与方案正文一起交给用户核实。未指定时沿用任务清单。测试只能增加覆盖，未列项时默认 `default`。
+- `code-review` 自动识别直接传入的 Git 仓库根，默认核验整仓。大仓建议在 `--workspace` 明确相对范围。非 Git 工作区须提供清单，后续默认复用。任务目录和报告放在核验范围之外。主调度核对清单覆盖全部改动，传入同一范围的真实 diff。清单只含涉及的对象，路径从当前工作区解析，不保存凭据。
+- `git` 是对象数组，每项给绝对 `root` 和相对 `paths` 数组，记录分支、HEAD、暂存差异、工作树与新增文件。`p4` 给绝对 `root`、`port`、`user`、`client` 和相对文件名数组 `files`，通过只读 info 和 fstat 核实映射、stream、have、CL、动作与本地字节。
+- `upm` 给绝对 `manifest` 和 `packages`（包名到预期目录的映射）。同时核对本地 file 引用、相邻 packages-lock 和 package.json。Unity 运行时实际加载目录另由测试人员取证。`artifacts` 数组接受绝对文件路径，或含 `path`、实际加载文件 `loaded`、构建配置 `configuration`、来源 `source` 的对象。提供 loaded 时比较两份文件内容。来源和加载路径需从构建或进程证据取得。
+- `python $sq check --run $run` 只读重采清单。正式派测、结果回填、验收和交付也核对版本。换包、改基线、替换 DLL 或更换评审轮次后，旧结果不可用于新候选。发现漂移用 `resume` 复核。业务源码或基线变化须重审，只有包源或产物变化时保留代码共识并重新准备、重新测试。受影响范围变化时同步修订方案和清单。旧任务缺候选或评审身份时先重新代码评审。
+
+### 代码评审后的包源准备
+
+1. 在工作区清单的 `upm.packages` 中只列本次要联调的包及目标目录。源码范围仍用 `git` 和 `p4` 声明。建任务、代码评审可保留旧包源，Editor 和 DLL 也可稍后准备。评审固定源码、目标包身份和清单中的其他依赖。
+2. 评审通过后，主聊天执行 `python $sq prepare-test --run $run --mode environment --scope "<获准切换的包、现场和停止条件>"`，派 `unity_tester` 并绑定 ID。沿用评审清单。查看 `dispatch.upm` 的原始快照、预期目录及逐包 switch 标志。环境准备也可以在方案评审前独立执行。
+3. 测试工程师确认授权后，对需要修改的 P4 受控 manifest 先执行项目规定的 `p4 edit`。执行 `python $sq switch-upm --run $run --assignment-id <编号> --agent-id <实际ID>`，仅替换本次目标的已有 file: 引用。命令不修改 packages-lock，不批量切包。原文件被他人修改时先复核，禁止强行覆盖。
+4. 等 Unity 同步依赖，读取目标包的 `PackageInfo.resolvedPath`，在环境报告中填写 `resolved_packages`（包名到实际绝对目录的映射）及证据。不要手改锁文件。环境通过时调度器核对 manifest、锁文件、实际解析目录和声明的产物。缺项时仍可沿用原派工补证，也可登记 blocked 后重派。成功返回 code_pass，继续用原评审 diff 执行 test。环境报告不能直接交付代码任务。
+5. 新一轮环境准备使上轮测试与验收失效。保留原始快照，按授权恢复或交接临时引用，勿提交本机路径。可用 `python -B tests/smoke_upm.py --editor <Unity可执行文件> --version <版本> --revision <构建短SHA>` 在本技能目录运行独立冒烟。它创建临时工程，离线模拟评审，三次启动指定 Editor 验证切换前、切换后和正式测试的实际解析目录。
+
+### 修复前与修复后
+
+以下各命令均以 `python $sq` 调用并传入 `--run $run`。返回派工信息后由主聊天派人，未知执行者用 `bind` 补录。始终遵守原授权，脚本不会启动游戏或直接执行版本操作。
+
+| 目标 | 命令与结果 |
+|---|---|
+| 接管环境 | `prepare-test --mode environment --scope "<现场和停止条件>"`，用例名 environment |
+| 只摆现场 | `prepare-test --mode reproduction --goal setup_only --scope "<场景、位置和保护项>"`，用例 setup_only 成功填 ready |
+| 观察原问题 | `prepare-test --mode reproduction --goal observe --scope "<触发步骤及对照>"`，用例 observe 填 reproduced 或 not_reproduced |
+| 正式验证或补测 | `test --changes <当前diff> --mode verification` 或 `--mode regression`。仅在批准与代码共识有效时派工。 |
+| 登记 | `test-result --assignment-id <编号> --agent-id <实际ID> --report <JSON>`。每轮独立归档，重复报告幂等，迟到报告保留在原编号。 |
+| 验收、交付 | `accept --agent-id <独立验收者ID> --summary "<核实内容>"`，随后 `finish --summary "<交付和遗留项>"`。纯调查、调研、已达共识的方案或完成的环境与复现可直接 finish。 |
+
+正式报告示例，逐项填写 pass、fail、blocked、not_run 或 inconclusive 及证据或原因。手动观察使用 null 退出码。复现条件不足填 blocked、not_run 或 inconclusive。临时变更可在 temporary_changes 中记录原始快照、归属、恢复结果和现场接管人。
+
+```json
+{"environment":"Editor 和场景版本","command":"实际命令或操作","exit_code":null,"uncovered":["Player"],"cases":{"Editor":{"status":"pass","evidence":"日志位置与判据"},"Player":{"status":"not_run","evidence":"设备未连接"}}}
+```
+
+同一评审轮次按用例合并最后一次实测结果。失败交还原作者或补测，未通过项见 `progress.remaining`。验收者逐项阅读证据，须与实现者和测试者不同。调度器校验报告快照，不代替人工判读附件。
+
+### 恢复和交接
+
+`list` 可带 `--base` 查任务，`status` 或 `handoff --run $run` 在长评审期间也可读。以 progress 的实际主责、执行者、版本、阻塞和下一步为准。推荐角色仅作初始路由。开发时可用 `develop --agent-id <实际作者>` 登记，崩溃专项沿用原参数。
+
+`block --reason "<阻塞>" --owner "<现场持有人>" --until "<恢复条件>"` 保留中断阶段。核实现场后用 `resume --scene "<恢复证据>"`。只有已登记的实现作者无法继续时，显式追加 `--takeover <接管ID> --scope "<重审范围>"`，保留原对话和作者记录，接管后重新评审和测试。不要用接管跳过未完成的审批。

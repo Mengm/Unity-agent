@@ -3,9 +3,28 @@ import json
 import os
 from pathlib import Path
 import shutil
+import time
+from uuid import uuid4
 from urllib.parse import urlsplit
 
 RELAY = "http://sys-proxy-rd-relay.byted.org:8118"
+
+
+def atomic(path, raw):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.parent/("."+path.name+"."+uuid4().hex+".tmp")
+    try:
+        tmp.write_bytes(raw)
+        for retry in range(7):
+            try:
+                os.replace(tmp, path)
+                break
+            except PermissionError as exc:
+                if retry == 6 or (getattr(exc, "winerror", None) not in (5, 32, 33) and exc.errno != 13):
+                    raise
+                time.sleep(.01 * 2**retry)
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 def codex_home():

@@ -2,7 +2,6 @@
 import argparse
 from contextlib import contextmanager
 from datetime import datetime, timezone
-import hashlib
 import json
 import os
 import re
@@ -14,7 +13,10 @@ from uuid import uuid4
 
 sys.dont_write_bytecode = True
 from antigravity import invoke
-from runtime import codex_home
+from runtime import atomic, codex_home
+import candidate
+import lifecycle as flow
+from lifecycle import need, digest, read, frozen
 
 MODELS = {"research": ("gemini-4-carbon-high", "gemini-4-carbon-medium"),
           "plan-review": ("gemini-4-carbon-high",),
@@ -87,7 +89,7 @@ def child_status(parent, state, link):
         need(Path(origin["run"]) == parent and data["team"] == link["team"], "Broken child link")
         history = data.get("investigations", [])
         out.update(phase=data["phase"], reports=len(history),
-                   parent_changed=any(origin.get(k)!=state.get(k) for k in ("plan_sha","changes_sha")))
+                   parent_changed=not flow.current(state, origin))
         if not history:
             out["handoff"] = "pending"
             return out
@@ -102,7 +104,7 @@ def child_status(parent, state, link):
         paragraphs = [p.strip() for p in re.split(r"\r?\n\s*\r?\n",body)
                       if p.strip() and not p.lstrip().startswith(("#","|","~~~"))]
         summary = next((p for p in paragraphs if len(p)>=40), next(iter(paragraphs),body.strip()))
-        stale = any(record.get(k)!=data.get(k) for k in ("plan_sha","changes_sha"))
+        stale = not flow.current(data, record)
         out.update(handoff="stale" if stale or out["parent_changed"] else "ready",
                    lead=record["lead"], agent_id=record["agent_id"], assist=record.get("assist"),
                    report_sha=sha, snapshot=str(snapshot), summary=record.get("summary") or summary[:400])
@@ -117,7 +119,12 @@ def status(run, st):
             snapshot = run/f"assist-{sha}.md"
             need(bool(re.fullmatch("[a-f0-9]{64}", sha)) and digest(snapshot.read_bytes()) == sha,
                  "Invalid assistance snapshot")
-            item["handoff"] = "stale" if any(item.get(k)!=st.get(k) for k in ("plan_sha","changes_sha")) else "ready"
+            job = st.get("assignments", {}).get(item.get("assignment_id"))
+            if not job:
+                item["handoff"] = "unverified"
+            else:
+                need(job.get("report_sha") == sha and job["kind"] == "assist", "Invalid assignment")
+                item["handoff"] = "ready" if flow.current(st, job) and not job.get("stale") else "stale"
         except (OSError, ValueError):
             item["handoff"] = "invalid"
     if "children" in st:
@@ -125,32 +132,14 @@ def status(run, st):
     attempts = sorted((run/"acp-attempts").glob("[0-9]*.json"))
     if attempts:
         st["acp_attempts"] = [json.loads(read(p)) for p in attempts]
-    if st.get("suggested_lead"):
-        st["dispatch"] = dispatch(st["suggested_lead"])
+    info = st["progress"] = flow.progress(st)
+    if info["lead"]:
+        st["dispatch"] = dict(dispatch(info["lead"]), agent_id=info["lead_id"])
     return st
 
 def write(path, obj):
-    tmp = path.with_name(path.name+"."+uuid4().hex+".tmp")
-    try:
-        tmp.write_text(json.dumps(obj,ensure_ascii=False,indent=2),encoding="utf-8")
-        os.replace(tmp,path)
-    finally:
-        tmp.unlink(missing_ok=True)
+    atomic(path, json.dumps(obj, ensure_ascii=False, indent=2).encode("utf-8"))
 
-def need(ok, why):
-    if not ok: raise ValueError(why)
-
-def digest(b):
-    return hashlib.sha256(b).hexdigest()
-
-def read(p):
-    return p.read_text(encoding="utf-8-sig")
-
-def frozen(p, b):
-    if p.exists():
-        need(p.read_bytes()==b,"Snapshot content mismatch: "+str(p))
-    else:
-        with p.open("xb") as f: f.write(b)
 
 @contextmanager
 def lock(run):
@@ -178,7 +167,19 @@ def assist(a, run, st):
     if a.role == VCS:
         mode = getattr(a, "operation", "inspect")
     prior = next((r["agent_id"] for r in reversed(st.get("assists", [])) if r["role"]==a.role), None)
-    if a.agent_id is None and a.report is None:
+    if a.assign:
+        need(run and not a.report and not a.assignment_id and not a.summary, "Assign before registering a report.")
+        agent = (a.agent_id or "").strip() or None
+        need(not agent or not investigations or investigations[-1]["agent_id"] != agent,
+             "Use a separate supporting agent.")
+        if mode in ("git-push", "mr-create", "p4-submit", "p4-shelve") and st.get("changes_sha"):
+            flow.require_authorized_candidate(run, st)
+        if st.get("candidate") and st["phase"] not in ("developing", "revise_code"):
+            candidate.verify(st["candidate"])
+        job = flow.assign(st, "assist", a.role, mode, agent, question=question)
+        write(run/"state.json", st)
+        return dict(run=str(run), dispatch=dict(dispatch(a.role), previous_agent_id=prior, **job))
+    if a.agent_id is None and a.report is None and not a.assignment_id:
         need(a.summary is None, "A summary requires an agent ID and a report.")
         return dict(run=str(run) if run else None, team=st.get("team"), phase=st.get("phase"), question=question,
                     dispatch=dict(dispatch(a.role), mode=mode, previous_agent_id=prior))
@@ -186,6 +187,11 @@ def assist(a, run, st):
     agent = (a.agent_id or "").strip()
     need(agent and a.report, "Provide both --agent-id and --report for the actual handoff.")
     need(not investigations or investigations[-1]["agent_id"]!=agent, "Use a separate supporting agent.")
+    job = flow.assignment(st, a.assignment_id) if a.assignment_id else None
+    if job:
+        need(job["kind"] == "assist" and job["role"] == a.role and job["mode"] == mode
+             and job["question"] == question and job["agent_id"] in (None, agent),
+             "Report does not match the assignment.")
     raw = a.report.read_bytes()
     body = raw.decode("utf-8-sig").strip()
     need(body, "Empty assistance report.")
@@ -193,13 +199,26 @@ def assist(a, run, st):
     need(len(summary)<=600, "Keep the handoff summary within 600 characters.")
     sha = digest(raw)
     snapshot = run/f"assist-{sha}.md"
+    if job:
+        need(job.get("report_sha", sha) == sha, "Conflicting assistance report.")
+        if "report_sha" in job:
+            record = next(r for r in st["assists"] if r.get("assignment_id") == a.assignment_id)
+            return dict(run=str(run), team=st.get("team"), phase=st["phase"], assist=record)
+        job.update(report_sha=sha, agent_id=agent, finished=flow.now())
+        if flow.current(st, job) and st.get("candidate"):
+            try:
+                candidate.verify(st["candidate"])
+            except (ValueError, OSError, KeyError, subprocess.SubprocessError) as exc:
+                job.update(stale=True, reason=str(exc))
     frozen(snapshot, raw)
     record = dict(role=a.role, agent_id=agent, mode=mode, question=question, summary=summary,
-                  report_sha=sha, snapshot=str(snapshot), plan_sha=st.get("plan_sha"),
-                  changes_sha=st.get("changes_sha"))
+                  report_sha=sha, snapshot=str(snapshot), assignment_id=a.assignment_id,
+                  **{k: (job or {}).get(k) for k in flow.version(st)})
     history = st.setdefault("assists", [])
     if record not in history:
         history.append(record)
+        if st.get("acp_code_pass") and mode in ("git-sync", "git-branch", "git-commit", "p4-sync", "p4-change", "p4-submit"):
+            flow.recheck(st, "p4" if mode.startswith("p4") else "git")
         write(run/"state.json", st)
     return dict(run=str(run),team=st.get("team"),phase=st["phase"],assist=record)
 
@@ -214,8 +233,7 @@ def investigate(a, run, st):
     snapshot = run/f"investigation-{sha}.md"
     frozen(snapshot, raw)
     record = dict(lead=a.lead, agent_id=agent_id, assist=a.assist,
-                  report_sha=sha, snapshot=str(snapshot), plan_sha=st.get("plan_sha"),
-                  changes_sha=st.get("changes_sha"))
+                  report_sha=sha, snapshot=str(snapshot), **flow.version(st))
     if a.summary and a.summary.strip():
         need(len(a.summary.strip()) <= 600, "Keep the handoff summary within 600 characters.")
         record["summary"] = a.summary.strip()
@@ -226,8 +244,14 @@ def investigate(a, run, st):
         st["phase"] = "investigated"
 
 
+def code_folder(run, st):
+    folder = run/"dialogue"/("code-"+st["plan_sha"])
+    transfers = [t for t in st.get("transfers", []) if t["plan_sha"] == st["plan_sha"]]
+    return folder/("transfer-" + str(len(transfers))) if transfers else folder
+
+
 def develop(a, run, st):
-    identity = run/"dialogue"/("code-"+st["plan_sha"])/"author.json"
+    identity = code_folder(run, st)/"author.json"
     previous = json.loads(read(identity)) if identity.exists() else None
     crash_id = st.get("crash_author_id")
     if previous and previous["role"] == CRASH:
@@ -240,16 +264,25 @@ def develop(a, run, st):
         need(not previous or previous == dict(role=CRASH, agent_id=requested),
              "Continue the original Codex author agent.")
         crash_id = requested
+    known = st.get("code_author_id") or (previous or {}).get("agent_id") or crash_id
+    requested = (a.agent_id or "").strip() or known
+    need(not known or requested == known, "Continue the original Codex author agent.")
+    if requested:
+        st["code_author_id"] = requested
     if crash_id:
+        need(requested == crash_id, "Continue the original crash engineer.")
         st["crash_author_id"] = crash_id
     st.update(phase="developing", implementer=CRASH if crash_id else "unity_developer")
+    flow.clear_environment(st)
+    for key in ("review_id", "acceptance", "active_test"):
+        st.pop(key, None)
     st.pop("code_review", None)
     st.pop("acp_code_pass", None)
 
 
 def review(a, run, st, artifact, body, sha):
     plan = a.action=="plan-review"
-    folder = run/"dialogue"/("plan" if plan else "code-"+st["plan_sha"])
+    folder = run/"dialogue"/"plan" if plan else code_folder(run, st)
     folder.mkdir(parents=True,exist_ok=True)
     identity=folder/"author.json"
     agent_id=a.author_id.strip()
@@ -258,6 +291,8 @@ def review(a, run, st, artifact, body, sha):
     role = "unity_architect" if plan else st.get("implementer", "unity_developer")
     if role == CRASH:
         need(agent_id == st["crash_author_id"], "Continue the original crash engineer.")
+    if not plan and st.get("code_author_id"):
+        need(st["code_author_id"] == agent_id, "Continue the original Codex author agent.")
     if identity.exists():
         need(json.loads(read(identity)) == dict(role=role, agent_id=agent_id),
              "Continue the original Codex author agent.")
@@ -272,12 +307,20 @@ def review(a, run, st, artifact, body, sha):
     log=folder/f"{idx:04}.json"
     rec={"stage":a.action,"round":idx,"author_id":agent_id,"author_position":a.author_position,
          "author_note":author,"artifact_sha":sha,"snapshot":str(artifact),"plan_sha":st["plan_sha"],"status":"pending"}
-    if not plan: rec["replaces"]=a.replaces
+    if not plan:
+        rec.update(replaces=a.replaces, candidate_sha=st["candidate"]["sha"], review_id=uuid4().hex)
+        frozen(run/f"candidate-{rec['candidate_sha']}.json",
+               json.dumps(st["candidate"], ensure_ascii=False, sort_keys=True).encode())
+        st.update(review_id=rec["review_id"], code_author_id=agent_id)
+    flow.clear_environment(st)
+    for key in ("active_test", "acceptance", "invalidated"):
+        st.pop(key, None)
     write(log,rec)
     if plan:
-        for key in ("approval","plan_review","acp_plan_consensus","changes_sha","reviewed_diff_sha","code_review","acp_code_pass","implementer","crash_author_id"):
+        st["plan_author_id"] = agent_id
+        for key in ("approval","plan_review","acp_plan_consensus","changes_sha","reviewed_diff_sha","code_review","acp_code_pass","implementer","crash_author_id","review_id","code_author_id"):
             st.pop(key,None)
-        st.update(phase="reviewing_plan",plan_file=str(artifact))
+        st.update(phase="reviewing_plan", plan_file=str(artifact), required_cases=a.case or st.get("required_cases", []))
     else:
         st.update(phase="reviewing_code",changes_sha=sha,reviewed_diff_sha=sha)
         st.pop("code_review",None)
@@ -287,6 +330,8 @@ def review(a, run, st, artifact, body, sha):
     brief=(f"作者身份 {agent_id}；轮次 {idx}；当前版本 SHA-256 {sha}；作者立场 {a.author_position}。\n"
            +("替换的 diff SHA-256 "+old+"\n" if not plan and old and old!=sha else "")
            +"作者本轮原话：\n"+author+"\n"+body)
+    if not plan:
+        brief += "\n候选基线 SHA-256 " + rec["candidate_sha"]
     try:
         report=attempt(a,run,st,brief,session_file=folder/"session.json")
         agreed=report["verdict"]=="pass" and a.author_position=="agree"
@@ -305,12 +350,16 @@ def review(a, run, st, artifact, body, sha):
 
 def new_run(a):
     lead, reason = routing(a.team, a.task, a.lead)
-    state = dict(team=a.team, phase="new", suggested_lead=lead, route_reason=reason)
+    state = dict(team=a.team, phase="new", task=a.task, created=flow.now(), suggested_lead=lead,
+                 route_reason=reason, scope=a.scope, required_cases=a.case or [])
+    if a.workspace:
+        state["candidate"] = candidate.capture(candidate.load(a.workspace), source_only=True)
     parent = a.parent_run.resolve(strict=True) if a.parent_run else None
     if parent:
         parent_state = json.loads(read(parent/"state.json"))
+        need(parent_state["phase"] not in ("blocked", "completed"), "Parent task is not active.")
         state["parent"] = dict(run=str(parent), team=parent_state.get("team"), reason=a.independent.strip(),
-                               plan_sha=parent_state.get("plan_sha"), changes_sha=parent_state.get("changes_sha"))
+                               **flow.version(parent_state))
     a.base.mkdir(parents=True, exist_ok=True)
     run = Path(tempfile.mkdtemp(prefix="task-", dir=a.base)).resolve()
     (run/"dispatch.lock").write_bytes(b"0")
@@ -325,6 +374,9 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     sub=parser.add_subparsers(dest="action",required=True)
     new=sub.add_parser("new")
+    new.add_argument("--workspace", type=Path)
+    new.add_argument("--scope", default="")
+    new.add_argument("--case", action="append")
     new.add_argument("--team", choices=TEAMS, default="engine")
     new.add_argument("--task", default="", help="Short symptom or goal used for routing")
     new.add_argument("--lead", choices=(*SPECIALISTS, "unity_architect"), help="Override routing")
@@ -339,9 +391,46 @@ def main():
     vcs.add_argument("--agent-id")
     vcs.add_argument("--report",type=Path)
     vcs.add_argument("--summary")
-    for action in ("assist","investigate","research","plan-review","approve","develop","code-review","test","status"):
+    vcs.add_argument("--assign", action="store_true")
+    vcs.add_argument("--assignment-id")
+    listing = sub.add_parser("list")
+    listing.add_argument("--base", type=Path, default=new.get_default("base"))
+    for action in ("assist","investigate","research","plan-review","approve","develop","code-review",
+                   "test","status","check","handoff","block","bind","switch-upm","resume","prepare-test","test-result","accept","finish"):
         p=sub.add_parser(action); p.add_argument("--run",required=True,type=Path)
+        if action in ("code-review", "prepare-test"):
+            p.add_argument("--workspace", type=Path)
+        if action in ("test", "plan-review"):
+            p.add_argument("--case", action="append")
+        if action in ("test", "prepare-test"):
+            p.add_argument("--agent-id")
+            p.add_argument("--scope", required=action=="prepare-test", default="")
+            if action == "test":
+                p.add_argument("--mode", choices=("verification", "regression"), default="verification")
+            else:
+                p.add_argument("--mode", choices=("environment", "reproduction"), required=True)
+                p.add_argument("--goal", choices=("setup_only", "observe"))
+        if action in ("test-result", "accept"):
+            p.add_argument("--agent-id", required=True)
+        if action == "test-result":
+            p.add_argument("--assignment-id", required=True)
+            p.add_argument("--report", type=Path, required=True)
+        if action in ("accept", "finish"):
+            p.add_argument("--summary", required=True)
+        if action == "block":
+            p.add_argument("--reason", required=True)
+            p.add_argument("--owner", required=True)
+            p.add_argument("--until", required=True)
+        if action == "resume":
+            p.add_argument("--scene")
+            p.add_argument("--takeover", metavar="NEW_AUTHOR_ID")
+            p.add_argument("--scope", help="Scope to re-review after an explicit author transfer")
+        if action in ("bind", "switch-upm"):
+            p.add_argument("--assignment-id", required=True)
+            p.add_argument("--agent-id", required=True)
         if action=="assist":
+            p.add_argument("--assign", action="store_true")
+            p.add_argument("--assignment-id")
             p.add_argument("--role", choices=ADVISORS, required=True)
             p.add_argument("--question", required=True)
             p.add_argument("--agent-id", help="Original supporting agent ID when registering the result")
@@ -354,6 +443,7 @@ def main():
             p.add_argument("--report", required=True, type=Path)
             p.add_argument("--summary", help="Brief conclusion and remaining gap for the parent")
         if action=="develop":
+            p.add_argument("--agent-id")
             p.add_argument("--crash-author-id", help="Continue the recorded crash lead as the repair author.")
         if action in MODELS:
             p.add_argument("--root",required=True,action="append",type=Path)
@@ -370,6 +460,14 @@ def main():
         if action in ("code-review","test"): p.add_argument("--changes",required=True,type=Path)
         if action=="code-review": p.add_argument("--replaces",help="Previous exact diff SHA when submitting changed bytes.")
     a=parser.parse_args()
+    if a.action == "list":
+        tasks = []
+        for path in sorted(a.base.glob("task-*/state.json")):
+            try:
+                tasks.append(dict(run=str(path.parent), **flow.progress(json.loads(read(path)))))
+            except (ValueError, OSError, KeyError, TypeError) as exc:
+                tasks.append(dict(run=str(path.parent), error=str(exc)))
+        return tasks
     if a.action=="vcs" and not a.run:
         return assist(a,None,{})
     if a.action=="new":
@@ -380,9 +478,44 @@ def main():
         need(a.independent is None, "--independent requires --parent-run.")
         return new_run(a)
     run=a.run.resolve(strict=True); path=run/"state.json"; report=None
+    if a.action in ("status", "handoff", "check"):
+        st = json.loads(read(path))
+        if a.action == "check":
+            candidate.verify(st.get("candidate"))
+            actual = candidate.verify_environment(st["candidate"]["spec"], st.get("environment"))
+            return dict(run=str(run), verified=True, checked_environment_sha=actual["sha"], **flow.version(st))
+        return status(run, st)
     with lock(run):
         st=json.loads(read(path))
-        if a.action=="status": return status(run,st)
+        need(st["phase"] != "completed", "This task is completed.")
+        need(st["phase"] != "blocked" or a.action == "resume", "Resume the blocked task first.")
+        if a.action == "switch-upm":
+            result = flow.switch_upm(a, run, st)
+            write(path, st)
+            return result
+        if a.action == "bind":
+            flow.bind(st, a.assignment_id, a.agent_id)
+            write(path, st)
+            return flow.assignment(st, a.assignment_id)
+        if a.action == "resume":
+            flow.resume(a, st)
+            write(path, st)
+            return status(run, st)
+        if a.action in ("block", "test-result", "accept", "finish", "prepare-test"):
+            if a.action == "block":
+                flow.block(a, st)
+            elif a.action == "prepare-test":
+                job = flow.begin_test(a, run, st)
+            elif a.action == "test-result":
+                flow.record_result(a, run, st)
+            elif a.action == "accept":
+                flow.accept(a, run, st)
+            else:
+                flow.finish(a, run, st)
+            write(path, st)
+            return dict(st, dispatch=dict(dispatch(TESTER), **job)) if a.action == "prepare-test" else st
+        if st.get("active_test") and not flow.assignment(st, st["active_test"])["formal"]:
+            need(a.action in ("assist", "vcs", "investigate"), "Record the preparation outcome first.")
         if a.action in ("assist","vcs"): return assist(a,run,st)
         if a.action=="investigate":
             investigate(a, run, st)
@@ -423,18 +556,21 @@ def main():
                 else:
                     raw=a.changes.read_bytes(); need(raw.strip(),"Empty scoped diff."); chash=digest(raw)
                     if a.action=="code-review":
-                        need(st["phase"] in ("developing","reviewing_code","code_review_failed","revise_code","code_pass","testing"),"Dispatch development first.")
+                        need(st["phase"] in ("developing","reviewing_code","code_review_failed","revise_code","code_pass","testing","tested","accepted"),"Dispatch development first.")
                         if st.get("reviewed_diff_sha") and st["reviewed_diff_sha"]!=chash:
                             # A changed candidate invalidates the prior pass even if its submission is incomplete.
-                            st.update(phase="revise_code",acp_code_pass=False); write(path,st)
+                            flow.invalidate(st, "Diff changed.")
+                            write(path, st)
+                        spec = candidate.load(a.workspace) if a.workspace else st.get("candidate", {}).get("spec")
+                        st["candidate"] = candidate.capture(spec, a.root, source_only=True)
                         snap=run/f"diff-{chash}.patch"; frozen(snap,raw)
                         report=review(a,run,st,snap,"已批准方案：\n"+read(run/f"plan-{sha}.md")+"\n本轮完整 diff：\n"+raw.decode("utf-8-sig"),chash)
                     else:
-                        need(st["phase"] in ("code_pass","testing") and st.get("acp_code_pass") and chash==st.get("changes_sha"),"Test requires ACP consensus for this exact diff.")
-                        st.update(phase="testing")
+                        need(st["phase"] in ("code_pass","testing","tested") and st.get("acp_code_pass") and chash==st.get("changes_sha"),"Test requires ACP consensus for this exact diff.")
+                        job = flow.begin_test(a, run, st)
         write(path,st)
         if a.action=="test":
-            return dict(st,dispatch=dict(dispatch(TESTER),mode="verification",changes_sha=st["changes_sha"]))
+            return dict(st, dispatch=dict(dispatch(TESTER), **job))
         return dict(st,result=report) if report else st
 
 if __name__=="__main__":

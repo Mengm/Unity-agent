@@ -14,7 +14,7 @@ from uuid import uuid4
 import zipfile
 
 sys.dont_write_bytecode = True
-from runtime import child_env, codex_home, data_root, default_exe, executable, settings, validate_proxy
+from runtime import atomic, child_env, codex_home, data_root, default_exe, executable, settings, validate_proxy
 
 SOURCE = Path(__file__).resolve().parents[1]
 NAME = "unity-engine-squad"
@@ -92,16 +92,6 @@ def safe_name(name):
 
 def linked(path):
     return path.is_symlink() or (path.exists() and bool(getattr(path.lstat(), "st_file_attributes", 0) & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 1024)))
-
-
-def atomic(path, raw):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.parent/("."+path.name+"."+uuid4().hex+".tmp")
-    try:
-        tmp.write_bytes(raw)
-        os.replace(tmp, path)
-    finally:
-        tmp.unlink(missing_ok=True)
 
 
 def files():

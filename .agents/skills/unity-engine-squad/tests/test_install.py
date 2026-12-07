@@ -56,6 +56,11 @@ class Deployment(unittest.TestCase):
             self.assertTrue((entry/"agents/openai.yaml").is_file())
         self.assertTrue((skills/"unity-engine-squad/references/shared-workflow.md").is_file())
         self.assertEqual(len(list(skills.rglob("squad.py"))), 1)
+        script = skills/"unity-engine-squad/scripts/squad.py"
+        smoke = subprocess.run([sys.executable, "-B", str(script), "list"], cwd=self.home,
+                               env=self.env, capture_output=True)
+        self.assertEqual(smoke.returncode, 0, smoke.stderr)
+        self.assertEqual(smoke.stdout.strip(), b"[]")
         self.assertEqual(len(list(skills.rglob("components.zip"))), 1)
         bugfix = skills/"unity-bugfix-squad/SKILL.md"
         original_bugfix = bugfix.read_bytes()
@@ -65,7 +70,8 @@ class Deployment(unittest.TestCase):
         self.assertNotEqual(self.run_setup("install","--components-only").returncode,0)
         self.assertEqual(role.read_bytes(),b"local edits")
         self.assertEqual(bugfix.read_bytes(),b"local bugfix edits")
-        self.assertEqual(self.run_setup("install","--components-only","--replace").returncode,0)
+        upgrade = self.run_setup("install", "--components-only", "--replace")
+        self.assertEqual(upgrade.returncode, 0, upgrade.stderr.decode("utf-8", errors="replace"))
         self.assertEqual(bugfix.read_bytes(),original_bugfix)
         copies = (self.home/"custom-codex/unity-engine-squad/backups").glob("*/unity-bugfix-squad/SKILL.md")
         self.assertEqual([p.read_bytes() for p in copies], [b"local bugfix edits"])
