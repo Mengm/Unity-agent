@@ -14,7 +14,8 @@ description: Unity Profiler .data 文件性能分析。解析二进制采样数�
 ```
 ~/.claude/skills/analysis-profiler-data/scripts/
 ├── unity_profiler_parser.py   # 主解析器 + 总体分析报告
-└── stutter_analysis.py        # 卡顿帧专项分析
+├── stutter_analysis.py        # 卡顿帧专项分析
+└── frame_analysis.py          # 指定帧、Marker 与跨线程重叠分析
 ```
 
 使用时通过 `~/.claude/skills/analysis-profiler-data/scripts/` 的绝对路径调用，不依赖任何项目。
@@ -67,7 +68,25 @@ python ~/.claude/skills/analysis-profiler-data/scripts/stutter_analysis.py "<pat
 - **周期性检测**：是否存在周期性卡顿
 - **帧时间趋势**：ASCII 趋势图
 
-### Step 3: 专家级解读
+### Step 3: 指定帧与 Marker 分析（按需）
+
+当用户指出具体帧或 Marker 时，先运行指定帧分析器：
+
+```bash
+python ~/.claude/skills/analysis-profiler-data/scripts/frame_analysis.py "<path_to.data>" \
+  --frame 195 --marker "MeshSkinning.GPUSkinning"
+```
+
+`--frame` 默认是捕获中的 1-based 帧序号。Unity 内部帧号使用 `--frame-mode frame-index` 或 `--frame-mode real-frame`。可用 `--thread` 指定线程，默认分析 Main Thread。报告保存到 `<path_to.data>.frame_<序号>_analysis.txt`，包含：
+- 目标帧 CPU/GPU、渲染和 GC 概览
+- Main Thread 热点的 inclusive/self time
+- 指定 Marker 的调用次数、self time 和直接子 Marker
+- 相邻帧的同 Marker 对照
+- 指定 Marker 区间内其他线程 Marker 的时间重叠
+
+跨线程重叠是定位同步/背压的证据；嵌套 Marker 会描述同一段 wall-clock 区间，逐行比较，不能相加。
+
+### Step 4: 专家级解读
 
 读取两份报告后，以 Unity 性能优化专家视角进行深度分析。关注以下维度：
 
@@ -104,7 +123,7 @@ python ~/.claude/skills/analysis-profiler-data/scripts/stutter_analysis.py "<pat
 2. 根因分析
 3. 具体优化方案
 
-### Step 4: 写入飞书文档
+### Step 5: 写入飞书文档
 
 分析完成后，**必须**使用 feishu-doc skill 创建飞书文档并写入完整分析报告。文档标题格式：`"<数据文件名> Profiler 性能分析报告"`。
 
@@ -136,7 +155,7 @@ report = parser.analyze()         # 返回文本报告字符串
 **FrameData** 结构：
 - `frame_index`, `real_frame`: 帧索引
 - `total_cpu_us`, `total_gpu_us`: CPU/GPU 微秒
-- `stats`: 包含 `batches`, `triangles`, `mem_total_bytes`, `mem_gc_alloc_bytes` 等
+- `stats`: 包含 `batches`, `triangles`, `mem_used_total`, `mem_gc_alloc_bytes` 等
 - `threads`: `List[ThreadInfo]`
 
 **ThreadInfo** 结构：
@@ -146,7 +165,7 @@ report = parser.analyze()         # 返回文本报告字符串
 
 **SampleInfo** 结构：
 - `marker_name`: Marker 名称（不是 `marker_id`）
-- `duration_ns`: 持续时间纳秒（不是 `time_ns`）
+- `duration_ns`: inclusive 持续时间纳秒（不是 self time，也不是 `time_ns`）
 - `start_time_ns`: 起始时间
 - `child_count`: 子采样数量
 - `gc_alloc`: GC 分配字节数

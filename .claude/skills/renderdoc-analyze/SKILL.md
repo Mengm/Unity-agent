@@ -1,4 +1,5 @@
 ---
+name: renderdoc-analyze
 description: 基于 RenderDoc MCP 分析 .rdc 截帧文件，结合本地代码推断渲染问题的可能原因。当用户提供 .rdc 截帧 + 问题描述（闪烁、黑屏、颜色异常、性能差、特定物体渲染错误等），需要定位问题时触发。
 ---
 
