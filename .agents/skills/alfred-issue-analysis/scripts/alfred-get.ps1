@@ -11,33 +11,27 @@ $ProgressPreference = 'SilentlyContinue'
 
 $apiRoot = 'https://api.jn.bytedance.net/alfred'
 $buildPathPattern = '^/v1/jobs/[^/?#\\]+/builds/[0-9]+(?:/(?:raw-log|artifacts(?:/[^?#\\]+)?|nodes/[^/?#\\]+/(?:raw-log|steps(?:/[^/?#\\]+/raw-log)?)))?$'
-if ($Path -cnotmatch $buildPathPattern) {
-    throw 'Use a documented Alfred build, artifact, stage, or raw-log API path.'
+$recordsPattern = '^/v1/jobs/[^/?#\\]+/records\?pageNum=[0-9]+&pageSize=[1-9][0-9]{0,2}$'
+if ($Path -cnotmatch $buildPathPattern -and $Path -cnotmatch $recordsPattern) {
+    throw 'Use a documented Alfred records, build, artifact, stage, or raw-log API path.'
 }
-
 $uri = [uri]($apiRoot + $Path)
-if (-not $uri.AbsolutePath.StartsWith('/alfred/', [StringComparison]::Ordinal) -or
-    $uri.AbsolutePath.Substring('/alfred'.Length) -cnotmatch $buildPathPattern) {
-    throw 'The normalized URL must point to an Alfred build API path.'
-}
-
-$credentialPath = Join-Path (Split-Path -Parent $PSScriptRoot) 'alfred.credential.json'
-if (-not (Test-Path -LiteralPath $credentialPath -PathType Leaf)) {
-    throw 'Alfred credential is missing. Follow the setup instructions in SKILL.md.'
+if ($uri.AbsoluteUri -cne ($apiRoot + $Path) -or $Path -match '(?i)%5c|%2e%2e|(?:^|/)\.\.?(?:/|$)') {
+    throw 'The normalized URL must point to the specified Alfred API path.'
 }
 
 try {
-    $credential = Get-Content -LiteralPath $credentialPath -Raw -Encoding UTF8 | ConvertFrom-Json
+    Add-Type -AssemblyName System.Security
+    $store = Join-Path $env:USERPROFILE '.agents/credentials/unity-workflow.json'
+    $config = [IO.File]::ReadAllText($store) | ConvertFrom-Json -ErrorAction Stop
+    if ($config.version -ne 1) { throw 'Unknown credential format' }
+    $blob = [Convert]::FromBase64String($config.protected.alfred)
+    $authorization = [Text.Encoding]::UTF8.GetString([Security.Cryptography.ProtectedData]::Unprotect(
+        $blob, $null, [Security.Cryptography.DataProtectionScope]::CurrentUser))
 } catch {
-    throw 'Alfred credential file could not be read as JSON.'
+    throw 'Run jnpm credentials set alfred or import the encrypted workflow bundle.'
 }
-if ([string]::IsNullOrWhiteSpace($credential.username) -or [string]::IsNullOrWhiteSpace($credential.token)) {
-    throw 'Alfred credential file must contain a username and token.'
-}
-
-$authorization = [Convert]::ToBase64String(
-    [Text.Encoding]::UTF8.GetBytes("$($credential.username):$($credential.token)")
-)
+if ($authorization -cnotmatch '\A[A-Za-z0-9+/]+={0,2}\z') { throw 'Invalid Alfred credential.' }
 $request = @{
     Uri = $uri
     Method = 'Get'
@@ -61,5 +55,14 @@ try {
 }
 
 if (-not $OutFile) {
-    $response.Content
+    $content = $response.Content
+    if ($content -is [byte[]]) { $content = [Text.Encoding]::UTF8.GetString($content) }
+    if ($Path -notmatch '/(?:raw-log|artifacts/.+)$') {
+        try { $envelope = ConvertFrom-Json -InputObject $content -ErrorAction Stop }
+        catch { throw 'Alfred did not return a JSON response.' }
+        if ([string]$envelope.errorCode -cne '0' -or $null -eq $envelope.payload) {
+            throw 'Alfred OpenAPI rejected the request or returned no payload.'
+        }
+    }
+    $content
 }

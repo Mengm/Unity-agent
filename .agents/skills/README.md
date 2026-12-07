@@ -1,6 +1,6 @@
 # Skill 分类索引
 
-共 **93 个 skill，11 类用途**。点击名称可打开对应的 `SKILL.md`。也可以按来源查看 [Matt Pocock 技能导航](#matt-pocock)。
+共 **94 个 skill，11 类用途**。点击名称可打开对应的 `SKILL.md`。也可以按来源查看 [Matt Pocock 技能导航](#matt-pocock)。
 
 本目录是 Codex 和 Claude Code 共用的技能源码目录。Windows 首次检出后运行 [兼容安装脚本](../../setup-codex-from-claude.bat)，将 `.claude/skills` 联接到本目录。新增技能自动对两端可见。显式调用示例为 Codex 的 `$rdc-cli` 和 Claude Code 的 `/rdc-cli`。
 
@@ -14,9 +14,11 @@
 | [图形渲染与资源检查](#graphics) | 8 |
 | [调试、崩溃与设备排障](#debugging) | 14 |
 | [飞书协作](#lark) | 11 |
-| [字节内部平台](#bytedance) | 4 |
+| [字节内部平台](#bytedance) | 5 |
 | [知识沉淀、学习与沟通](#knowledge) | 11 |
 | [Skill 与 Agent 工具](#agent-tools) | 8 |
+
+JNPM、Alfred 和 ADP 共用一份 Windows 用户加密配置。换机时参见 [一次导入与凭据更新](jnpm-cli/references/credentials.md)。
 
 ## bytedcli 和 lark-cli 依赖
 
@@ -189,6 +191,7 @@ lark-cli auth status --json --verify
 
 | Skill | 用途 |
 |---|---|
+| [jnpm-cli](jnpm-cli/SKILL.md) | 查询 JNPM 任务和 QA 报告，预演并验证授权写入。 |
 | [bytedance-auth](bytedance-auth/SKILL.md) | 管理 bytedcli 的 ByteCloud、SSO、ZTI 和 Titan 认证。 |
 | [bytedance-codebase](bytedance-codebase/SKILL.md) | 操作仓库、分支、MR 和 CI，跟踪评审评论、修复与 Resolve。 |
 | [bytedance-insearch](bytedance-insearch/SKILL.md) | 搜索内部知识、文档、平台及需认证的内部 URL。 |

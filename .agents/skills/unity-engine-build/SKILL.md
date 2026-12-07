@@ -7,21 +7,23 @@ description: Unity 引擎编译与构建日志诊断助手。Use when inspecting
 
 ## Coordination
 
-- 先使用 `alfred-issue-analysis` 查询 Alfred 构建状态、下载日志和扫描大文件。
-- 本 skill 只补充 Unity 引擎编译领域判断。
-- 使用 `chrome:Chrome` 访问登录态网页；触发新构建、停止构建、重试构建前必须确认。
+- 使用 [Alfred 只读助手](../alfred-issue-analysis/SKILL.md) 和其已配置的 Alfred 用户名及 Token。正常查询不需要 Chrome。
+- 从链接确定完整 job 名。示例 [macOS 2022](https://jn-workflow.bytedance.net/alfred/projects/jne/jobs/jne/unity_build/mac_2022/-/?page=0&size=10) 对应 `/jne/unity_build/mac_2022`。有构建号时直接查详情，否则用 `records` 分页查询并核对分支、参数和状态。
+- 将 `$alfredSkillDir` 设为 Alfred 技能目录，`$jobPath` 为目标 job，`$buildId` 为核实后的构建号，`$logPath` 为新的本地日志路径。
 
-## Known Entry Points
+```powershell
+$get = Join-Path $alfredSkillDir 'scripts/alfred-get.ps1'
+$job = [uri]::EscapeDataString($jobPath)
+$build = "/v1/jobs/$job/builds/$buildId"
+$record = (& $get -Path $build | ConvertFrom-Json).payload
+$record | Select-Object buildId,status,state
+$artifacts = (& $get -Path "$build/artifacts" | ConvertFrom-Json).payload
+$artifacts | Select-Object name,size
+& $get -Path "$build/raw-log" -OutFile $logPath
+```
 
-macOS 2022 引擎编译示例：
-
-`https://jn-workflow.bytedance.net/alfred/projects/jne/jobs/jne/unity_build/mac_2022/-/?page=0&size=10`
-
-常见页面动作：
-
-- 列表页读取最近构建状态、构建号、触发人、分支/参数。
-- 详情页进入 `Console Output`、`Workspace`、阶段日志或构建产物。
-- 失败时下载 Jenkins workspace zip 或具体日志，不直接打开超大日志。
+- 失败阶段明确时，优先下载 `$build/nodes/<nodeId>/raw-log`。只在缺少目标 Workspace 文件或仅网页提供相关操作时使用已登录浏览器。认证错误先核对权限，不向 Jenkins 转发 Alfred 凭据。
+- 查询和诊断不触发、停止或重试构建。执行这些操作须有用户明确授权，核对任务和参数后只执行一次。
 
 ## Engine Build Diagnosis
 

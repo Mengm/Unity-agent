@@ -7,9 +7,9 @@ description: Unity/JN Workflow 打包流程助手。Use when working on Atom Uni
 
 ## Core Rules
 
-- 先叠加使用 `alfred-issue-analysis` 的构建状态查询、Jenkins 日志下载和大日志扫描流程；本 skill 只补充 Unity 客户端打包领域判断。
+- 先用 [Alfred OpenAPI](../alfred-issue-analysis/SKILL.md) 的用户名及 Token 查询构建列表、详情、阶段、原始日志和归档产物。
 - 面向用户默认用简体中文说明结论。
-- 操作 JN Workflow/Alfred 这类登录态网页时，先加载并使用 `chrome:Chrome`。不要用命令行读取 Cookie、浏览器 Profile 或会话存储。
+- 仅在目标文件未归档或操作只在网页提供时使用已登录浏览器。禁止读取浏览器凭据，禁止将 Alfred 认证头转发给 Jenkins。
 - 触发新打包前必须向用户确认；只读查看列表、详情、日志、下载日志不需要确认。
 - 不要直接打开超大的 `BuildPlayer.log` 文本页；2GB+ 日志会卡住 Chrome 自动化。优先下载 zip 或链接另存为后本地分析。
 - 下载或解压日志后，使用容错编码/二进制扫描，不要假设 `BuildPlayer.log` 是纯 UTF-8。
@@ -23,8 +23,8 @@ Android trunk 打包页示例：
 
 常用操作：
 
-1. 打开列表页，读取最近构建状态。
-2. 触发打包时点顶部 `自定义构建`，检查 `立即构建` 表单参数，用户确认后点 `OK`。
+1. 上例的完整 job 为 `/atom/game/abp_online/atom_trunk/Android_j1_win12`。按 Alfred 助手用 `records` 分页读取最近构建，核对实际分支、参数和构建号。
+2. 仅在已获用户授权的网页触发流程中点顶部 `自定义构建`，检查 `立即构建` 表单参数，用户确认后点 `OK`。
 3. 关键参数通常包括 `P4版本`、`清理增量缓存`、`清理BuildCache`、`开启Patch`、`项目配置区域`、`场景模式`、`引擎版本`、`固定版本号`、`PGO优化打包`、`打包平台`。
 4. 判定状态：
    - `构建成功`：成功，通常有 `查看包体`，流程跑到 `制作patch / 上传GOPS / 创建ADP应用 / 后置任务处理`。
@@ -32,20 +32,35 @@ Android trunk 打包页示例：
    - `构建中止`：被停止或取消。
    - `打包管线开始 阶段`、`打包 阶段`：仍在进行中。
 
-详情页入口：
+接口数据与页面入口的对应关系
 
-- `Unity日志`：打开 Jenkins workspace 日志目录。
-- `打包配置`：查看该次构建参数。
-- `构建产物` / `查看包体`：成功后检查产物。
+- `Unity日志` 优先查当前构建的归档文件，缺少时再检查 Jenkins Workspace。
+- `打包配置` 对应构建详情的 `payload.__PARAMETERS__`，只展示必要且脱敏的字段。
+- `构建产物` 先查 `artifacts`。需要 ADP 包时，使用对应的 [PC ZIP](../download-run-pc-zip/SKILL.md) 或 [APK](../download-install-apk/SKILL.md) Token 下载流程。
 - 阶段日志里优先搜索 `ERROR`、`Exception`、`Traceback`、`Build Failed`、`CommandInvokationFailure`、`Gradle`、`apk miss`。
 
 ## Download Logs
 
-Jenkins workspace 常见路径：
+将 `$alfredSkillDir` 设为 Alfred 技能目录，`$jobPath` 为目标完整 job，`$buildId` 为核实后的构建号。`$rawLog` 为本次独立的本地控制台日志文件。
+
+```powershell
+$get = Join-Path $alfredSkillDir 'scripts/alfred-get.ps1'
+$job = [uri]::EscapeDataString($jobPath)
+$build = "/v1/jobs/$job/builds/$buildId"
+$record = (& $get -Path $build | ConvertFrom-Json).payload
+$record | Select-Object buildId,status,state
+$files = (& $get -Path "$build/artifacts" | ConvertFrom-Json).payload
+$files | Select-Object name,size
+& $get -Path "$build/raw-log" -OutFile $rawLog
+```
+
+失败阶段明确时优先查 `nodes/<nodeId>/raw-log`。归档中有目标 `BuildPlayer.log` 或日志 ZIP 时，按 Alfred 助手对返回的 `url` 分段编码，下载到独立文件。控制台日志与 Unity 文件日志分别标注。归档中缺少 Unity 日志时才使用以下网页流程。
+
+Jenkins Workspace 路径示例
 
 `https://jn-jenkins.bytedance.net/job/atom/job/game/job/abp_online/job/atom_trunk/job/Android_j1_win12/<BUILD_ID>/execution/node/5/ws/p4/client/logs/build/<BUILD_ID>/`
 
-推荐下载方式：
+仅限 Workspace 的下载步骤
 
 1. 进入 `Unity日志` 打开的 Jenkins workspace 目录。
 2. 优先点击底部 `(all files in zip)`。Chrome Playwright `waitForEvent("download")` 可拿到下载对象，随后调用 `download.path()` 获取本地路径。
@@ -60,7 +75,7 @@ New-Item -ItemType Directory -Force -Path $out | Out-Null
 tar -xf $zip -C $out "$buildId/BuildPlayer.log"
 ```
 
-如果命令行直连 Jenkins 返回 `403`，说明需要 Chrome 登录态；继续使用浏览器下载。
+Alfred 或 Jenkins 返回 `401/403` 时先核对目标和账号权限，禁止自动改用其他凭据重试。
 
 ## Analyze BuildPlayer.log
 

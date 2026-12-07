@@ -9,7 +9,7 @@ Resolve helpers relative to this SKILL.md. Use the exact ADP app and filename or
 
 ## ADP / JN Workflow
 
-Use `scripts/download_adp_apk.ps1` for ADP app files. It reads the plaintext `token` from the local `adp.credential.json` beside this SKILL.md. Create the file with `{"token":"<ADP token>"}` and edit that field to rotate the token. The script sends the `PRIVATE-TOKEN` header only to the ADP OpenAPI HTTPS endpoint and downloads the selected APK through its temporary file URL. Keep the token and temporary URL out of command-line arguments, tool output, logs and version control. [ADP OpenAPI manual](https://bytedance.feishu.cn/docx/doxcn5lHQoEnfAoChGIpqSUxD4V)
+Use `scripts/download_adp_apk.ps1` for ADP app files. This entry delegates to `scripts/download_adp_file.ps1`, shared with PC ZIP downloads. The helper reads only the current Windows user’s DPAPI-protected `adp` entry in `~/.agents/credentials/unity-workflow.json`. For initial setup or migration, follow [workflow credentials](../jnpm-cli/references/credentials.md). The script sends the `PRIVATE-TOKEN` header only to the ADP OpenAPI HTTPS endpoint and downloads the selected APK through its temporary file URL. Keep the token and temporary URL out of command-line arguments, tool output, logs and version control. [ADP OpenAPI manual](https://bytedance.feishu.cn/docx/doxcn5lHQoEnfAoChGIpqSUxD4V)
 
 Resolve the exact ADP app ID from the app entry or the numeric ID after `/apps/` in the page URL. Run the helper without `-FileName` to list the app's APKs when needed. Pass the exact filename to download. If multiple files share the filename, pass the exact listed `-FileId` too. The helper uses the specified existing download directory or the user's Downloads directory.
 

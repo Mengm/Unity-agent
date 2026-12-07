@@ -1,0 +1,4 @@
+interface:
+  display_name: "JNPM CLI"
+  short_description: "查询 JNPM 任务、评论和 QA 报告，按授权更新并读回验证"
+  default_prompt: "使用 $jnpm-cli 查询指定 JNPM 任务，概括当前状态和下一步。"

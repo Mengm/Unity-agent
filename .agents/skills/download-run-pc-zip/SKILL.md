@@ -19,33 +19,24 @@ When the user asks for the T3 PC package without a URL, use:
 https://workflow.jn.bytedance.net/adp/projects/t3/apps/138255
 ```
 
-## Workflow
+## ADP OpenAPI
 
-1. Identify the ADP/JN Workflow app detail URL and the exact `.zip` filename when possible.
-2. For ADP/JN Workflow app detail URLs, prefer the authenticated API path over coordinate clicking:
-   - Extract the numeric app id from `/apps/<id>`.
-   - In the already logged-in Chrome page, execute JavaScript to fetch `https://api.jn.bytedance.net/adp/v1/projects/apps/<id>` with `credentials:"include"`.
-   - Find a file object whose `fullName` matches the requested zip. If no filename was given, list candidate `.zip` file objects and pick the most likely PC package only when unambiguous.
-   - Fetch `https://api.jn.bytedance.net/adp/v1/projects/apps/<id>/file-objects/<fileObjectId>/url` with `credentials:"include"`.
-   - Download the returned temporary `payload.url` with `curl.exe -L --fail -o <Downloads>\<filename> <url>`. Do not print the URL because it contains a temporary credential.
-3. If the API path is unavailable, start `scripts/download_extract_run_pc_zip.ps1` before clicking anything. Use `-OpenPage` only if the page is not already open.
-4. In Chrome, locate the row or control for the exact zip filename. Prefer the row-specific download icon for that file.
-5. Click one download control exactly once.
-6. Stop clicking. Let the script monitor download folders and browser history until the completed zip appears.
-7. If the script times out, report that no completed zip was detected and ask before trying another control.
-8. Extract the completed zip to a fresh destination directory, then run the requested exe or auto-detect one executable when unambiguous.
+Use the [shared ADP helper](../download-install-apk/scripts/download_adp_file.ps1) from the matching `download-install-apk` skill. Both clients use the same ADP Token. The helper reads only the current Windows user’s DPAPI-protected `adp` entry in `~/.agents/credentials/unity-workflow.json`. For initial setup or migration, follow [workflow credentials](../jnpm-cli/references/credentials.md). Keep secrets and temporary URLs out of prompts, command arguments, files under version control and logs. JNPM and Alfred credentials are scoped to their own services.
 
-将 `$SkillDir` 设为本 `SKILL.md` 所在目录的绝对路径。
+Set `$SkillDir` to the directory containing this SKILL.md. Use the requested ADP page or `-AppId`. Use the default page only for the documented T3 case. First list active ZIPs. If the user supplied a filename, match it exactly. Otherwise select only an unambiguous PC package. Pass `-FileId` when names collide.
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File "$SkillDir\scripts\download_extract_run_pc_zip.ps1" `
-  -PageUrl "https://workflow.jn.bytedance.net/adp/projects/t3/apps/138255" `
-  -FileName "WindowsPackage.zip" `
-  -ExeName "Game.exe" `
-  -OpenPage
+$pc = Join-Path $SkillDir 'scripts/download_extract_run_pc_zip.ps1'
+& $pc -PageUrl $pageUrl -List
+# Set $fileName and $fileId from the selected row. Use an existing download folder.
+& $pc -PageUrl $pageUrl -FileName $fileName -FileId $fileId -DownloadDirs $downloadDir -NoRun
 ```
 
-Omit `-ExeName` only when the package contains a single obvious app `.exe`. Use `-ExtractRoot <dir>` to control where the zip is unpacked. Use `-NoRun` to download and extract without launching. Use `-LogFileName <name>` to override the Unity log filename.
+For download only, invoke the shared helper directly with `-FileType zip -AppId $appId -FileName $fileName -FileId $fileId -DownloadDir $downloadDir`. The PC script extracts the downloaded file, then launches the app unless `-NoRun` is set. Only omit `-NoRun` when launch was requested. Use `-ExeName` for a specific executable, `-ExtractRoot` for a fresh destination and `-LogFileName` for a custom Unity log.
+
+## Browser-only files
+
+For an interactive browser-only page, explicitly use `-Browser -PageUrl $pageUrl -FileName $fileName`. Add `-OpenPage` only if needed. Start the monitor before clicking the exact file once. Do not switch to a browser automatically after API errors or an uncertain download. On missing credentials or permission errors, report the problem. Unattended runs must fail clearly.
 
 ## Browser Guardrails
 
@@ -64,15 +55,3 @@ Omit `-ExeName` only when the package contains a single obvious app `.exe`. Use 
 - Launch the exe from its containing directory so relative assets resolve correctly.
 - Always launch Unity builds with `-logFile <exe directory>\<exe base name>.log` unless the user specifies `-LogFileName`.
 - Print `UNITY_LOG_PATH=<path>` before launch so the log file is easy to find.
-
-## Scripts
-
-- `scripts/download_extract_run_pc_zip.ps1`: opens the page optionally, waits for the zip, extracts it, and starts the exe unless `-NoRun` is set.
-- `scripts/find_zip_download.ps1`: waits for the completed zip, reports in-progress `.crdownload` files, and checks Chrome/Edge history when available.
-
-For a dry run:
-
-```powershell
-powershell -ExecutionPolicy Bypass -File "$SkillDir\scripts\download_extract_run_pc_zip.ps1" `
-  -FileName "WindowsPackage.zip" -NoRun
-```

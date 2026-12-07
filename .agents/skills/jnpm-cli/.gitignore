@@ -1,0 +1,6 @@
+.local/
+.env
+*.credential.json
+*.key
+*.enc
+*.log

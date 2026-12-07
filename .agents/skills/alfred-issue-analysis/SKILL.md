@@ -9,23 +9,22 @@ description: Inspect Alfred build status and download logs and artifacts using A
 
 Use Alfred OpenAPI first for build status, logs, and artifacts. The [Alfred OpenAPI manual](https://bytedance.larkoffice.com/docx/JVxzdIjljo2h9Wx4I1ycGEBcnvf) documents the production API at `https://api.jn.bytedance.net/alfred` and Basic authentication with the Alfred username and token. `scripts/alfred-get.ps1` sends the credential only to this HTTPS origin and refuses redirects.
 
-The helper loads `alfred.credential.json` from the same directory as `SKILL.md`. The file contains the Alfred username and token in plaintext and is ignored by Git. For initial setup or token rotation, set the skill directory and enter the Alfred account name and token at the PowerShell prompts:
-
-```powershell
-$alfredSkillDir = '<skill-dir>'
-$alfredUsername = Read-Host 'Alfred username'
-$alfredSecret = Read-Host 'Alfred token' -AsSecureString
-$alfredCredential = @{
-    username = $alfredUsername
-    token = [pscredential]::new($alfredUsername, $alfredSecret).GetNetworkCredential().Password
-}
-$alfredCredentialJson = ConvertTo-Json -InputObject $alfredCredential -Compress
-[IO.File]::WriteAllText((Join-Path $alfredSkillDir 'alfred.credential.json'), $alfredCredentialJson + [char]10)
-```
+The helper reads only the current Windows user’s DPAPI-protected `alfred` entry in `~/.agents/credentials/unity-workflow.json`. For initial setup or migration, follow [workflow credentials](../jnpm-cli/references/credentials.md).
 
 Keep tokens out of shell arguments, URLs, logs, and version control. If the API has no access to a requested Jenkins Workspace file or a UI-only view, use the user's authenticated browser session. Use documented browser controls for that session.
 
 Resolve the exact job/build from the user's link or observed job parameters. Track status as queued, running, succeeded, failed or cancelled. A generic stage label alone does not establish completion. A read-only diagnosis does not request a new build/retry/stop; explicit authorization for those actions carries forward without repeated confirmation.
+
+For a job URL take the full job path after `/jobs` up to `/-/`, with its leading slash. Do not include the UI project prefix. Set `$alfredSkillDir` to the loaded Alfred skill directory, independent of the target project. Set `$jobPath` to the decoded job path.
+
+```powershell
+$get = Join-Path $alfredSkillDir 'scripts/alfred-get.ps1'
+$jobName = [uri]::EscapeDataString($jobPath)
+$records = & $get -Path "/v1/jobs/$jobName/records?pageNum=1&pageSize=10" | ConvertFrom-Json
+$records.payload.list | Select-Object buildId,status,state,createdAt
+```
+
+Check the requested job, build ID, branch and parameters before choosing a result. Page through `pageNum` as needed. Keep parameters, URLs and full JSON responses private. HTTP 401/403 or a failed envelope requires an access check. Do not send Alfred credentials to Jenkins, ADP or external download hosts.
 
 URL-encode the complete job name (including its leading slash) as one path segment. For JSON responses, check `errorCode` before reading `payload`.
 
