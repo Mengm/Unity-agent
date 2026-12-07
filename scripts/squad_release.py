@@ -77,7 +77,8 @@ def outputs(root, roles, render, release):
     manifest = root / MANIFEST
     assets = root / COMPONENTS
     files = {}
-    allowed = {f"unity-{team}-squad" for team in TEAMS}
+    entries = {f"unity-{team}-squad" for team in TEAMS}
+    allowed = entries | {"unity-squad-core"}
     for line in manifest.read_text(encoding="utf-8").splitlines():
         _, name = line.split("  ", 1)
         path = root / name
@@ -86,7 +87,9 @@ def outputs(root, roles, render, release):
                 or not path.resolve().is_relative_to(root)):
             raise ValueError(f"Invalid distribution entry: {name}")
         files[name] = components(assets, roles, render) if name == COMPONENTS else path.read_bytes()
-    required = {f"{team}/{entry}" for team in allowed for entry in ("SKILL.md", "agents/openai.yaml")}
+    required = {f"{team}/{entry}" for team in entries for entry in ("SKILL.md", "agents/openai.yaml", "workflow.json", "references/workflow.md")}
+    required.update("unity-squad-core/scripts/"+name+".py" for name in ("squad", "workflow", "candidate", "lifecycle", "runtime", "acp", "antigravity", "memory_check"))
+    required.update({"unity-squad-core/references/contracts.md", ENGINE+"/scripts/squad.py"})
     missing = (required | {COMPONENTS, ENGINE + "/scripts/setup.py"}) - files.keys()
     if missing:
         raise ValueError(f"Missing distribution entries: {sorted(missing)}")

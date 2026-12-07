@@ -1,0 +1,71 @@
+{
+  "id": "crash",
+  "version": 1,
+  "step": "crash_design",
+  "lead": "unity_crash_engineer",
+  "guidance": "保护现场，缺少本地材料时按授权取回匹配事件、日志、Dump 或符号。",
+  "routes": [],
+  "goals": {
+    "preserve": {
+      "delivery": "analysis",
+      "actions": [
+        "assist",
+        "investigate",
+        "research"
+      ],
+      "requires": [
+        "incident_materials"
+      ],
+      "path": [
+        "finish"
+      ]
+    },
+    "diagnose": {
+      "delivery": "analysis",
+      "actions": [
+        "assist",
+        "investigate",
+        "research"
+      ],
+      "requires": [
+        "incident_materials",
+        "fault_analysis"
+      ],
+      "path": [
+        "finish"
+      ]
+    },
+    "fix": {
+      "delivery": "change",
+      "actions": [
+        "assist",
+        "investigate",
+        "research",
+        "prepare-test",
+        "test-result"
+      ],
+      "requires": [
+        "incident_materials",
+        "fault_analysis",
+        "repair_strategy",
+        "stability_cases"
+      ],
+      "path": [
+        "plan-review",
+        "approve",
+        "develop",
+        "code-review",
+        "test",
+        "test-result",
+        "accept",
+        "finish"
+      ]
+    }
+  },
+  "on_failure": {
+    "fail": "investigate",
+    "blocked": "block",
+    "inconclusive": "investigate",
+    "not_run": "test"
+  }
+}

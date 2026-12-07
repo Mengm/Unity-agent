@@ -14,6 +14,8 @@ from uuid import uuid4
 import zipfile
 
 sys.dont_write_bytecode = True
+CORE = "unity-squad-core"
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / CORE / "scripts"))
 from runtime import atomic, acp_skills, child_env, codex_home, data_root, default_exe, executable, settings, validate_proxy
 
 SOURCE = Path(__file__).resolve().parents[1]
@@ -103,7 +105,7 @@ def files():
     for line in index.decode("utf-8").splitlines():
         sha, name = line.split("  ", 1)
         p = safe_name(name)
-        if not re.fullmatch("[a-f0-9]{64}",sha) or name in entries or len(p.parts) < 2 or p.parts[0] not in SKILLS:
+        if not re.fullmatch("[a-f0-9]{64}",sha) or name in entries or len(p.parts) < 2 or p.parts[0] not in (*SKILLS, CORE):
             raise ValueError("Invalid manifest: "+name)
         entries.add(name)
         skill, relative = name.split("/", 1)
@@ -113,9 +115,11 @@ def files():
         targets.append(("skill" if skill == NAME else skill, skills/skill, relative, blob))
         if name == NAME+"/assets/components.zip":
             components = blob
-    required = {skill+"/"+file for skill in SKILLS for file in ("SKILL.md", "agents/openai.yaml")}
+    required = {skill+"/"+file for skill in SKILLS for file in ("SKILL.md", "agents/openai.yaml", "workflow.json", "references/workflow.md")}
+    required.update(CORE+"/scripts/"+name+".py" for name in ("squad", "workflow", "candidate", "lifecycle", "runtime", "acp", "antigravity", "memory_check"))
+    required.update({CORE+"/references/contracts.md", NAME+"/scripts/squad.py"})
     if not required.issubset(entries) or components is None:
-        raise ValueError("Incomplete Unity squads distribution. Extract all four skill directories together.")
+        raise ValueError("Incomplete Unity squads distribution. Extract the four skills and unity-squad-core together.")
     bases = {"codex":codex_home(), "claude":claude_home(), "agy":Path.home()/".gemini/config"}
     import io
     with zipfile.ZipFile(io.BytesIO(components)) as z:

@@ -55,7 +55,9 @@ class Deployment(unittest.TestCase):
             self.assertTrue((entry/"SKILL.md").is_file())
             self.assertTrue((entry/"agents/openai.yaml").is_file())
         self.assertTrue((skills/"unity-engine-squad/references/shared-workflow.md").is_file())
-        self.assertEqual(len(list(skills.rglob("squad.py"))), 1)
+        self.assertEqual(len(list(skills.rglob("squad.py"))), 2)
+        self.assertFalse((skills/"unity-squad-core/SKILL.md").exists())
+        self.assertTrue((skills/"unity-squad-core/scripts/workflow.py").is_file())
         script = skills/"unity-engine-squad/scripts/squad.py"
         smoke = subprocess.run([sys.executable, "-B", str(script), "list"], cwd=self.home,
                                env=self.env, capture_output=True)

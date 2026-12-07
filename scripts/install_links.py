@@ -41,6 +41,12 @@ def layout(home):
                          ("antigravity", gemini / "config")):
         yield dest / "agents", ROOT / client / "agents"
     yield ROOT / ".claude/skills", SKILLS
+    # A runtime dependency, deliberately not a discoverable skill.
+    dependency = SKILLS / "unity-squad-core"
+    if not (dependency / "scripts/squad.py").is_file():
+        raise ValueError("Missing unity-squad-core")
+    for dest in skill_dirs(home):
+        yield dest / dependency.name, dependency
     for name in USER_SKILLS:
         if not (SKILLS / name / "SKILL.md").is_file():
             raise ValueError(f"Missing required skill: {name}")

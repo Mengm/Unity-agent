@@ -61,7 +61,7 @@ lark-cli auth status --json --verify
 
 ## 四端安装与升级
 
-四端只向用户级目录联接以下 6 个 Skill。Codex 和 Gemini CLI 共用一处入口，Claude Code 和 Antigravity 各用一处，共 18 个 Skill 联接。
+四端只向用户级目录联接以下 6 个 Skill。Codex 和 Gemini CLI 共用一处入口，Claude Code 和 Antigravity 各用一处，共 18 个 Skill 联接。另建 3 个内部依赖 `unity-squad-core` 联接，供四队共用，不新增可调用入口。
 
 - 字节认证与代码托管用 `bytedance-auth`、`bytedance-codebase`。
 - Unity 四队用 `unity-bugfix-squad`、`unity-crash-squad`、`unity-engine-squad`、`unity-performance-squad`。
@@ -80,7 +80,7 @@ python -B -X utf8 scripts/generate_agents.py --check
 
 从全量安装升级时，先检查 `--dry-run` 列出的 `Archive`。执行 `--install` 或 `--repair` 会补齐缺失项，并把指向当前仓库同名技能的多余联接（含旧 Codex 别名）移到 `~/Unity-agent-links-<时间>/`，保留原目录结构。实体技能、系统文件和其他来源的无关入口保持原样。需要撤回时，先确认原位空闲，再将备份联接移回对应目录。不要递归删除联接。
 
-遇到 `Conflict` 时先核对同名项，合并要保留的差异后使用 `--repair --adopt` 备份并切换。用户角色目录存在其他角色时脚本会停止。验收时 `--check` 应报告 23 个联接（18 个技能、4 个角色目录、1 个仓库内部联接），待修改、冲突和待归档均为 0。新开会话刷新技能列表。新增仓库技能不会增加用户级入口。
+遇到 `Conflict` 时先核对同名项，合并要保留的差异后使用 `--repair --adopt` 备份并切换。用户角色目录存在其他角色时脚本会停止。验收时 `--check` 应报告 26 个联接（18 个技能、3 个公共库联接、4 个角色目录、1 个仓库内部联接），待修改、冲突和待归档均为 0。新开会话刷新技能列表。新增仓库技能不会增加用户级入口。
 
 | 客户端 | 用户级角色目录 | 用户级 Skill 入口 |
 |---|---|---|

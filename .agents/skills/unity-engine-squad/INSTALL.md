@@ -10,7 +10,7 @@
 
 ## 1. 安装
 
-在解压后能同时看到四个 `unity-*-squad` 目录的位置打开终端。保持四个目录同级，安装器会校验整包。
+在解压后能同时看到四个 `unity-*-squad` 目录的位置打开终端。保持四个入口和内部依赖 `unity-squad-core` 五个目录同级，安装器会校验整包。
 
 **Windows PowerShell**
 ```powershell

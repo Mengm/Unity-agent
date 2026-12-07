@@ -65,7 +65,7 @@ class Junctions(unittest.TestCase):
         aliases = self.home / ".codex/skills"
         for folder in (*roots, aliases):
             self.assertEqual({dst.name for dst, _ in pairs if dst.parent == folder},
-                             set() if folder == aliases else expected)
+                             set() if folder == aliases else expected | {"unity-squad-core"})
             folder.mkdir(parents=True)
             CreateJunction(str(links.SKILLS / "rdc-cli"), str(folder / "rdc-cli"))
         (aliases / ".system").mkdir()
@@ -81,7 +81,7 @@ class Junctions(unittest.TestCase):
     def test_acp_repository_and_portable_paths(self):
         import sys
         from _winapi import CreateJunction
-        with patch.object(sys, "path", [str(links.SKILLS / "unity-engine-squad/scripts"), *sys.path]):
+        with patch.object(sys, "path", [str(links.SKILLS / "unity-squad-core/scripts"), *sys.path]):
             from runtime import acp_skills
         self.assertEqual(acp_skills(self.home), self.home / "skills")
         CreateJunction(str(links.ROOT / "antigravity/agents"), str(self.home / "agents"))

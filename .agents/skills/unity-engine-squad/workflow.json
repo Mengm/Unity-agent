@@ -1,0 +1,74 @@
+{
+  "id": "engine",
+  "version": 1,
+  "step": "feature_design",
+  "lead": "unity_architect",
+  "guidance": "核对源码与需求，优先按显式指示用 grill-with-docs 确认关键取舍。",
+  "routes": [],
+  "goals": {
+    "research": {
+      "delivery": "analysis",
+      "actions": [
+        "assist",
+        "investigate",
+        "research"
+      ],
+      "requires": [
+        "source_findings"
+      ],
+      "path": [
+        "finish"
+      ]
+    },
+    "design": {
+      "delivery": "plan",
+      "actions": [
+        "assist",
+        "investigate",
+        "research"
+      ],
+      "requires": [
+        "source_findings",
+        "requirements",
+        "architecture",
+        "acceptance"
+      ],
+      "path": [
+        "plan-review",
+        "finish"
+      ]
+    },
+    "implement": {
+      "delivery": "change",
+      "actions": [
+        "assist",
+        "investigate",
+        "research",
+        "prepare-test",
+        "test-result"
+      ],
+      "requires": [
+        "source_findings",
+        "requirements",
+        "architecture",
+        "acceptance"
+      ],
+      "path": [
+        "plan-review",
+        "approve",
+        "develop",
+        "code-review",
+        "test",
+        "test-result",
+        "accept",
+        "finish"
+      ]
+    }
+  },
+  "on_failure": {
+    "fail": "develop",
+    "blocked": "block",
+    "inconclusive": "investigate",
+    "not_run": "test"
+  }
+}

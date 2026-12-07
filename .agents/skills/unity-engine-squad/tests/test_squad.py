@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import patch
 
 sys.dont_write_bytecode = True
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]/"scripts"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]/"unity-squad-core/scripts"))
 import antigravity as ag
 import squad
 
@@ -87,12 +87,12 @@ class Checkpoints(unittest.TestCase):
     def test_routing_and_explicit_override(self):
         for task in ("SVT 异步首绘全黑","材质闪烁","导出 frame.rdc","black screen","RenderDoc 花屏"):
             result=self.call("new","--base",self.root,"--team","bugfix","--task",task)
-            self.assertEqual(result["suggested_lead"],squad.RENDER)
-            self.assertEqual(self.call("status","--run",result["run"])["dispatch"]["agent_type"],squad.RENDER)
+            self.assertEqual(result["suggested_lead"],"unity_rendering_investigator")
+            self.assertEqual(self.call("status","--run",result["run"])["dispatch"]["agent_type"],"unity_rendering_investigator")
         for task in ("Shader 编译失败","渲染模块打包失败","JNPM 依赖缺失",""):
             self.assertEqual(squad.routing("bugfix",task,None)[0],"unity_architect")
         for team in ("crash","engine","performance"):
-            self.assertEqual(squad.routing(team,"先闪烁后 GPU Hang",None)[0],squad.TEAMS[team])
+            self.assertEqual(squad.routing(team,"先闪烁后 GPU Hang",None)[0],squad.workflow.source(team)[0]["lead"])
         override=self.call("new","--base",self.root,"--team","bugfix","--task","闪烁","--lead","unity_architect")
         self.assertEqual(override["suggested_lead"],"unity_architect")
 
@@ -105,10 +105,10 @@ class Checkpoints(unittest.TestCase):
         before=state.read_bytes()
         self.assertEqual([c["handoff"] for c in links()],["pending","pending"])
         for child in children:
-            self.call("investigate","--run",child,"--lead",squad.RENDER,"--agent-id","r","--report",self.plan)
+            self.call("investigate","--run",child,"--lead","unity_rendering_investigator","--agent-id","r","--report",self.plan)
         self.assertEqual(links()[0]["summary"],"Test plan v1")
         self.plan.write_text("second report")
-        self.call("investigate","--run",children[0],"--lead",squad.RENDER,"--agent-id","r",
+        self.call("investigate","--run",children[0],"--lead","unity_rendering_investigator","--agent-id","r",
                   "--report",self.plan,"--summary","复核后仍需验证")
         latest=links()[0]
         self.assertEqual((latest["reports"],latest["summary"],latest["handoff"]),(2,"复核后仍需验证","ready"))
@@ -152,14 +152,14 @@ class Checkpoints(unittest.TestCase):
                 self.call("new","--base",self.root,"--team","crash",*args)
         state=Path(self.run)/"state.json"
         unmodified=state.read_bytes()
-        for role in (squad.CRASH,squad.RENDER,squad.TESTER):
+        for role in (squad.CRASH,"unity_rendering_investigator",squad.TESTER):
             args=("--role",role,"--question","Check the original reproduction")
             advice=self.step("assist",*args)
             self.assertEqual(advice["dispatch"]["agent_type"],role)
             if role==squad.TESTER:
                 self.assertEqual(advice["dispatch"]["mode"],"test_design_only")
         self.assertEqual(state.read_bytes(),unmodified)
-        for role in (squad.CRASH,squad.RENDER,squad.TESTER):
+        for role in (squad.CRASH,"unity_rendering_investigator",squad.TESTER):
             args=("--role",role,"--question","Check the original reproduction")
             job = self.step("assist", *args, "--assign")["dispatch"]
             for _ in range(2):
