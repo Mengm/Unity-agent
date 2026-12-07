@@ -189,6 +189,21 @@ def get_agy(mode):
     checked([exe,"--version"],env=child_env(mode),timeout=30)
 
 
+def installed_file_matches(area, base, name, blob):
+    dst = base / name
+    if not dst.is_file():
+        return False
+    actual = dst.read_bytes()
+    if actual == blob:
+        return True
+    # Shared ACP text may be checked out with Git autocrlf on Windows.
+    parts = PurePosixPath(name).parts
+    if area != "agy" or dst.suffix not in (".md", ".yaml") or len(parts) < 2:
+        return False
+    owner = base / parts[0] if parts[0] == "agents" else base / parts[0] / parts[1]
+    return linked(owner) and actual.replace(b"\r\n", b"\n") == blob.replace(b"\r\n", b"\n")
+
+
 def install(a):
     targets = files()
     cfgpath = data_root()/"network.json"
@@ -200,7 +215,7 @@ def install(a):
     plan, conflicts = [], []
     for area,base,name,blob in targets:
         dst=base/name
-        if dst.is_file() and dst.read_bytes()==blob: continue
+        if installed_file_matches(area, base, name, blob): continue
         if dst.exists() and not dst.is_file(): raise ValueError(f"Expected file: {dst}")
         if managed_role(area, name, dst):
             print("Preserving repository-managed role: "+str(dst))
@@ -236,7 +251,7 @@ def doctor(a):
         f=base/name
         if managed_role(area, name, f):
             continue
-        if not f.is_file() or f.read_bytes()!=raw: errors.append(str(f))
+        if not installed_file_matches(area, base, name, raw): errors.append(str(f))
     if errors: raise ValueError("Missing or changed installed files:\n"+"\n".join(errors))
     exe=executable(); mode=settings()["proxy"]; env=child_env(mode)
     print("Package files verified. Repository-managed roles take precedence. agy="+exe+"; proxy mode="+mode)

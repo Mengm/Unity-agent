@@ -557,7 +557,7 @@ Show capture metadata.
 
 ## `rdc install-skill`
 
-Install rdc-cli skill files to ~/.claude/skills/rdc-cli/.
+Check `rdc install-skill --help` for this installed CLI's supported destination. Older versions defaulted to a Claude-specific directory; that does not establish Codex discovery. Keep this skill at its actual advertised location rather than reinstalling it into a different harness.
 
 **Options:**
 

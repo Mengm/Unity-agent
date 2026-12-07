@@ -1,0 +1,137 @@
+"""Check, install or repair Windows junctions for the four Unity clients."""
+
+import argparse
+from datetime import datetime
+import os
+from pathlib import Path
+import stat
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+SKILLS = ROOT / ".agents/skills"
+# Preserve existing Codex entry points for scripts that explicitly use ~/.codex.
+CODEX_ALIASES = """code-review codebase-design debug-live dxgi-flicker-capture find-skills
+il2cpp-gameassembly-hotfix jnfs-unpack lark-base lark-doc prototype rdc-cli research
+resolving-merge-conflicts t3-player-full-dump teach ticket-orchestrator triage
+unity-player-profiler-capture unity-runtime-memory-edit""".split()
+
+
+def linked(path):
+    return os.path.lexists(path) and bool(path.lstat().st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT)
+
+
+def matches(path, target):
+    return linked(path) and path.is_dir() and path.resolve() == target and (
+        path.lstat().st_reparse_tag == stat.IO_REPARSE_TAG_MOUNT_POINT
+    )
+
+
+def layout(home):
+    codex = Path(os.environ.get("CODEX_HOME") or home / ".codex").expanduser().absolute()
+    claude = Path(os.environ.get("CLAUDE_CONFIG_DIR") or home / ".claude").expanduser().absolute()
+    gemini = home / ".gemini"
+    for client, dest in ((".codex", codex), (".claude", claude), (".gemini", gemini),
+                         ("antigravity", gemini / "config")):
+        yield dest / "agents", ROOT / client / "agents"
+    yield ROOT / ".claude/skills", SKILLS
+    entries = sorted(p.parent for p in SKILLS.glob("*/SKILL.md"))
+    if not entries:
+        raise ValueError("Missing shared skills")
+    for dest in (home / ".agents/skills", claude / "skills", gemini / "config/skills"):
+        for target in entries:
+            yield dest / target.name, target
+    for name in CODEX_ALIASES:
+        if (SKILLS / name / "SKILL.md").is_file():
+            yield codex / "skills" / name, SKILLS / name
+
+
+def inspect(home, pairs):
+    seen = set()
+    for dst, src in pairs:
+        if dst in seen:
+            raise ValueError(f"Duplicate destination: {dst}")
+        seen.add(dst)
+        if not src.is_dir() or src.resolve() != src or not src.is_relative_to(ROOT):
+            raise ValueError(f"Missing or redirected source: {src}")
+        if dst.parent.resolve() != dst.parent or (dst != ROOT / ".claude/skills" and
+                (not dst.is_relative_to(home) or dst.is_relative_to(ROOT))):
+            raise ValueError(f"Unsafe or redirected destination: {dst}")
+        if matches(dst, src):
+            continue
+        exists = os.path.lexists(dst)
+        if exists and not linked(dst):
+            if not dst.is_dir() or dst == ROOT / ".claude/skills":
+                raise ValueError(f"Unexpected object: {dst}")
+            if dst.name == "agents":
+                unknown = {p.name for p in dst.iterdir()} - {p.name for p in src.iterdir()}
+                if unknown:
+                    raise ValueError(f"Preserve unrelated agents in {dst}: {sorted(unknown)}")
+        yield dst, src, exists
+
+
+def install(home, plan):
+    from _winapi import CreateJunction
+    backup = home / ("Unity-agent-links-" + datetime.now().strftime("%Y%m%d-%H%M%S-%f"))
+    if os.path.lexists(backup) or backup.resolve() != backup:
+        raise ValueError(f"Unsafe backup: {backup}")
+    done = []
+    try:
+        for dst, src, exists in plan:
+            if list(inspect(home, [(dst, src)])) != [(dst, src, exists)]:
+                raise ValueError(f"Destination changed: {dst}")
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            saved = None
+            if exists:
+                saved = backup / dst.relative_to(home)
+                saved.parent.mkdir(parents=True, exist_ok=True)
+                if saved.parent.resolve() != saved.parent:
+                    raise ValueError(f"Redirected backup: {saved}")
+                dst.rename(saved)
+            done.append((dst, src, saved))
+            CreateJunction(str(src), str(dst))
+            if not matches(dst, src):
+                raise ValueError(f"Failed verification: {dst}")
+    except BaseException:
+        for dst, src, saved in reversed(done):
+            if matches(dst, src):
+                dst.rmdir()  # Unlink the junction only. Never recurse into its target.
+            if saved and not os.path.lexists(dst):
+                saved.rename(dst)
+        raise
+    if backup.exists():
+        print("Backups:", backup)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    modes = parser.add_mutually_exclusive_group(required=True)
+    modes.add_argument("--check", action="store_true")
+    modes.add_argument("--dry-run", action="store_true")
+    modes.add_argument("--install", "--repair", action="store_true")
+    parser.add_argument("--adopt", action="store_true", help="Back up reviewed conflicts before linking")
+    args = parser.parse_args()
+    if os.name != "nt":
+        parser.error("Windows junctions require Windows")
+    home = Path.home().resolve()
+    pairs = list(layout(home))
+    plan = list(inspect(home, pairs))
+    conflicts = [dst for dst, _, exists in plan if exists]
+    print(f"{len(pairs)} junctions, {len(plan)} to change, {len(conflicts)} conflicts")
+    if not args.install:
+        for dst, src, exists in plan:
+            print("Conflict" if exists else "Missing", dst, "->", src)
+        return int(args.check and bool(plan))
+    if conflicts and not args.adopt:
+        raise ValueError("Review --dry-run before using --adopt: " + ", ".join(map(str, conflicts)))
+    install(home, plan)
+    if list(inspect(home, pairs)):
+        raise ValueError("Post-install verification failed")
+    print("Verified all four clients.")
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (ValueError, OSError) as error:
+        sys.exit(str(error))

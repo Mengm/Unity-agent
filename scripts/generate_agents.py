@@ -12,6 +12,7 @@ import tomllib
 import yaml
 
 import squad_release
+import client_agents
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -98,6 +99,9 @@ def instructions(meta, body, client, user, portable):
     # These routes are conditional, including capture, deployment and external writes.
     if portable:
         location = "共享技能按需单独安装，优先使用目标项目的技能或 `~/.agents/skills/<技能名>/`，缺少依赖时说明缺口。"
+    elif client in ("gemini", "antigravity"):
+        base = "~/.gemini/config/skills" if client == "antigravity" else "~/.agents/skills"
+        location = f"在目标项目的 `.agents/skills/<技能名>/` 或用户目录 `{base}/<技能名>/` 读取技能。"
     elif user:
         location = f"共享技能目录为 `{SKILLS.as_posix()}/<技能名>/`。"
     else:
@@ -128,6 +132,8 @@ def instructions(meta, body, client, user, portable):
 def render(meta, body, client, user, *, portable=False):
     name = meta["name"]
     marker = f"{MARKER}{name}.md"
+    if client in ("gemini", "antigravity"):
+        return client_agents.render(meta, body, client, marker, instructions)
     settings = meta[client]
     if portable:
         marker += "\n# Packaged by scripts/squad_release.py"
@@ -147,6 +153,10 @@ def render(meta, body, client, user, *, portable=False):
 
 
 def outputs(roles, install_user):
+    yield from client_agents.specialists(document)
+    for client, base in (("gemini", ROOT / ".gemini"), ("antigravity", ROOT / "antigravity")):
+        for name, (meta, body) in roles.items():
+            yield base / "agents" / (name + ".md"), render(meta, body, client, False)
     for client, suffix, config_var in (("codex", ".toml", "CODEX_HOME"), ("claude", ".md", "CLAUDE_CONFIG_DIR")):
         project = ROOT / f".{client}"
         locations = [(project, False)]
@@ -176,7 +186,7 @@ def write_file(path, content):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="Report missing or outdated output without writing")
-    parser.add_argument("--install-user", action="store_true", help="Also generate user roles for other workspaces")
+    parser.add_argument("--install-user", action="store_true", help="Also generate Codex and Claude user copies. For four-client junctions use install_links.py")
     parser.add_argument("--release", type=Path, help="Also build the portable four-squad ZIP at this path")
     args = parser.parse_args()
     if args.release or args.check:
@@ -194,7 +204,7 @@ def main():
             text = old.decode("utf-8-sig").replace("\r\n", "\n")
             if text == expected:
                 continue
-            if not text.removeprefix("---\n").startswith(f"{MARKER}{path.stem}.md\n"):
+            if (path.stem not in squad_release.SPECIALISTS and not text.removeprefix("---\n").startswith(f"{MARKER}{path.stem}.md\n")):
                 raise ValueError(f"Unmanaged agent already exists: {path}")
         changes[path] = old, expected.encode("utf-8")
     if args.release or (SKILLS / squad_release.ENGINE).exists():
@@ -224,7 +234,7 @@ def main():
                 else:
                     write_file(path, old)
         raise
-    print(f"Verified {len(roles)} roles for Codex and Claude Code. Updated {len(changes)} files.")
+    print(f"Verified {len(roles)} roles for four clients and 2 Antigravity specialists. Updated {len(changes)} files.")
     return 0
 
 

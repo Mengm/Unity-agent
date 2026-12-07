@@ -1,12 +1,12 @@
 # Skill 分类索引
 
-共 **94 个 skill，11 类用途**。点击名称可打开对应的 `SKILL.md`。也可以按来源查看 [Matt Pocock 技能导航](#matt-pocock)。
+共 **97 个 skill，11 类用途**。点击名称可打开对应的 `SKILL.md`。也可以按来源查看 [Matt Pocock 技能导航](#matt-pocock)。
 
-本目录是 Codex 和 Claude Code 共用的技能源码目录。Windows 首次检出后运行 [兼容安装脚本](../../setup-codex-from-claude.bat)，将 `.claude/skills` 联接到本目录。新增技能自动对两端可见。显式调用示例为 Codex 的 `$rdc-cli` 和 Claude Code 的 `/rdc-cli`。
+本目录是 Codex、Claude Code、Gemini CLI 和 Antigravity 共用的技能源码目录。Windows 首次检出后运行 [兼容安装脚本](../../setup-codex-from-claude.bat)，将 `.claude/skills` 联接到本目录。跨项目安装见[四端联接说明](#four-clients)。显式调用示例为 Codex 的 `$rdc-cli` 和 Claude Code 的 `/rdc-cli`。
 
 | 类型 | 数量 |
 |---|---:|
-| [Unity 四队调度](#squads) | 4 |
+| [Unity 四队调度](#squads) | 7 |
 | [需求规划与任务执行](#planning) | 12 |
 | [架构设计与代码质量](#engineering) | 7 |
 | [Unity 构建发布与包体操作](#build) | 9 |
@@ -57,6 +57,33 @@ lark-cli auth status --json --verify
 
 `bytedcli` 升级可能同步它登记的 Skill，替换同名联接。使用仓库版本时，调用命令加 `--no-auto-upgrade`，或在当前 PowerShell 会话设置 `$env:BYTEDCLI_NO_AUTO_UPGRADE = '1'`。避免对这些联接执行 `bytedcli self skill` 的安装、更新或移除操作。升级后复核联接目标，具体参数以本机子命令的 `--help` 为准。
 
+<a id="four-clients"></a>
+
+## 四端共用一份 Skill
+
+在 Windows 的 Unity-agent 仓库根目录使用 Python 3.11+ 和 PyYAML。下面的命令生成配置、预览差异、建立联接并检查结果。
+
+```powershell
+python -B -X utf8 scripts/generate_agents.py
+python -B -X utf8 scripts/install_links.py --dry-run
+python -B -X utf8 scripts/install_links.py --install
+python -B -X utf8 scripts/install_links.py --check
+python -B -X utf8 scripts/generate_agents.py --check
+```
+
+`--install` 和 `--repair` 都会补齐缺失的联接。存在同名目录或错误联接时先比较内容，把要保留的差异合入仓库，再用 `--repair --adopt`。原目录或原联接会备份至用户目录下的 `Unity-agent-links-<时间>`，脚本不会自动合并文件。用户角色目录存在其他角色时会停止。不要对联接执行递归删除。新增 Skill 或移动仓库后重新执行预览和修复，普通内容修改立即反映到联接目标。客户端可能需要新会话才能重新发现配置。
+
+| 客户端 | 用户级角色目录 | 用户级 Skill 入口 |
+|---|---|---|
+| Codex | `~/.codex/agents` | `~/.agents/skills`，兼容原有的 `~/.codex/skills` 入口，保留系统 Skill |
+| Claude Code | `~/.claude/agents` | `~/.claude/skills` |
+| Gemini CLI | `~/.gemini/agents` | `~/.agents/skills` |
+| Antigravity | `~/.gemini/config/agents` | `~/.gemini/config/skills` |
+
+四端从 [7 个通用角色](../agents/) 生成各自配置。Gemini CLI 和 Antigravity 默认继承会话模型。Antigravity 另外保留 [2 个只读 ACP 角色](../agents/antigravity/)，独立调研和评审仍使用原角色名。每个 Skill 按名称联接到本目录，其他来源的无关条目会保留。不要再让 CC Switch 或其他安装器向相同入口同步副本。联接不会安装客户端、授予工具权限或配置登录态。
+
+此处的四端安装适用于本地仓库。单独分发的四队 ZIP 仍只包含 Codex 和 Claude Code 的七个角色以及 Antigravity 的两项专项角色和五个对应 Skill。
+
 <a id="squads"></a>
 
 ## Unity 四队调度
@@ -67,6 +94,9 @@ lark-cli auth status --json --verify
 | [unity-bugfix-squad](unity-bugfix-squad/SKILL.md) | 复现、定位和修复逻辑、构建及渲染回归。 |
 | [unity-crash-squad](unity-crash-squad/SKILL.md) | 调查崩溃、卡死与 GPU Hang，协调修复和回归。 |
 | [unity-performance-squad](unity-performance-squad/SKILL.md) | 分析性能瓶颈、内存与长帧，验证优化收益。 |
+| [unity-source-research](unity-source-research/SKILL.md) | 调研源码、接口与备选方案，向调度者提供只读证据。 |
+| [unity-plan-review](unity-plan-review/SKILL.md) | 独立评审方案的可行性、影响和验收条件。 |
+| [unity-code-review](unity-code-review/SKILL.md) | 对照已批准方案审查 Git 或 P4 改动和工程规范。 |
 
 四队通过 Codex 主会话派工，七个角色由 [共享角色源码](../agents/) 生成。独立评审依赖 Antigravity ACP，单独分发见 [安装说明](unity-engine-squad/INSTALL.md)。
 
@@ -110,14 +140,14 @@ lark-cli auth status --json --verify
 | Skill | 用途 |
 |---|---|
 | [download-install-apk](download-install-apk/SKILL.md) | 下载 Android APK，并按需通过 adb 安装到设备。 |
-| [download-run-pc-zip](download-run-pc-zip/SKILL.md) | 下载 PC 包、解压并启动包内程序。 |
+| [download-run-pc-zip](download-run-pc-zip/SKILL.md) | 通过 ADP Token 下载 PC ZIP，支持解压与按需启动。 |
 | [il2cpp-gameassembly-hotfix](il2cpp-gameassembly-hotfix/SKILL.md) | 修补已有 IL2CPP 生成代码并重建 GameAssembly.dll。 |
 | [alfred-issue-analysis](alfred-issue-analysis/SKILL.md) | 通过 Alfred OpenAPI 查询构建状态、下载日志与产物并定位失败原因。 |
 | [push-android](push-android/SKILL.md) | 将本机构建的 Android libunity.so 部署到指定设备。 |
 | [report-shadercompile-errors](report-shadercompile-errors/SKILL.md) | 收集并定位 Shader 编译失败、平台与关键字变体。 |
 | [unity-builtin-resource-update](unity-builtin-resource-update/SKILL.md) | 重建、部署并验证 Unity 引擎内置资源。 |
-| [unity-build-packaging](unity-build-packaging/SKILL.md) | 操作 Unity / JN Workflow 的打包与升级验证流程。 |
-| [unity-engine-build](unity-engine-build/SKILL.md) | 查询引擎构建状态并分析编译日志。 |
+| [unity-build-packaging](unity-build-packaging/SKILL.md) | 用 Alfred Token 查询打包状态和日志，按授权操作构建。 |
+| [unity-engine-build](unity-engine-build/SKILL.md) | 用 Alfred Token 查询引擎构建状态并分析编译日志。 |
 
 <a id="performance"></a>
 

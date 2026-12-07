@@ -13,6 +13,21 @@ COMPONENTS = ENGINE + "/assets/components.zip"
 TEAMS = ("engine", "bugfix", "crash", "performance")
 
 
+SPECIALISTS = {
+    "unity-plan-researcher": ("unity-source-research", "rdc-cli"),
+    "unity-reviewer": ("unity-plan-review", "unity-code-review", "codebase-design"),
+}
+# Keep the portable package narrow. Never collect local caches or unlisted files.
+ACP_FILES = {
+    "unity-source-research": ("SKILL.md",),
+    "unity-plan-review": ("SKILL.md",),
+    "unity-code-review": ("SKILL.md", *("references/p4-review/" + n + ".md" for n in
+                         ("csharp-checklist", "flowchart-data-checklist", "lua-checklist", "review-principles"))),
+    "rdc-cli": ("SKILL.md", "references/commands-quick-ref.md"),
+    "codebase-design": ("SKILL.md", "DEEPENING.md", "DESIGN-IT-TWICE.md", "agents/openai.yaml"),
+}
+
+
 def archive(files):
     buffer = BytesIO()
     with ZipFile(buffer, "w") as output:
@@ -31,7 +46,7 @@ def components(path, roles, render):
         with ZipFile(path) as previous:
             for item in previous.infolist():
                 name = item.filename
-                if name.startswith(("codex/agents/", "claude/agents/")):
+                if name.startswith(("codex/agents/", "claude/agents/", "agy/agents/", "agy/skills/")):
                     continue
                 valid = name.startswith(("agy/", "source/")) or name == "codex/unity-squad.config.toml"
                 if (not valid or name in files or ".." in name.split("/") or "\\" in name
@@ -44,6 +59,16 @@ def components(path, roles, render):
         for client, suffix in (("codex", "toml"), ("claude", "md")):
             content = render(meta, body, client, user=False, portable=True)
             files[f"{client}/agents/{name}.{suffix}"] = content.encode("utf-8")
+    skills = path.parents[2]
+    for name in SPECIALISTS:
+        src = skills.parent / "agents/antigravity" / (name + ".md")
+        files[f"agy/agents/{name}.md"] = src.read_text(encoding="utf-8-sig").encode()
+    for name, entries in ACP_FILES.items():
+        for entry in entries:
+            src = skills / name / entry
+            if src.resolve() != src.absolute():
+                raise ValueError(f"Linked ACP source: {src}")
+            files[f"agy/skills/{name}/{entry}"] = src.read_text(encoding="utf-8-sig").encode()
     return archive(files)
 
 
