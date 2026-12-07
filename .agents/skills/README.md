@@ -59,7 +59,14 @@ lark-cli auth status --json --verify
 
 <a id="four-clients"></a>
 
-## 四端共用一份 Skill
+## 四端安装与升级
+
+四端只向用户级目录联接以下 6 个 Skill。Codex 和 Gemini CLI 共用一处入口，Claude Code 和 Antigravity 各用一处，共 18 个 Skill 联接。
+
+- 字节认证与代码托管用 `bytedance-auth`、`bytedance-codebase`。
+- Unity 四队用 `unity-bugfix-squad`、`unity-crash-squad`、`unity-engine-squad`、`unity-performance-squad`。
+
+完整技能库仍在仓库的 `.agents/skills`。四端角色通过各自的 `agents` 联接定位仓库，按任务读取其他技能。Antigravity 调研和评审也从仓库读取阶段技能和参考资料。仓库内部的 `.claude/skills` 仍指向完整技能库，因此在本仓库打开客户端时可以发现更多技能。
 
 在 Windows 的 Unity-agent 仓库根目录使用 Python 3.11+ 和 PyYAML。下面的命令生成配置、预览差异、建立联接并检查结果。
 
@@ -71,16 +78,18 @@ python -B -X utf8 scripts/install_links.py --check
 python -B -X utf8 scripts/generate_agents.py --check
 ```
 
-`--install` 和 `--repair` 都会补齐缺失的联接。存在同名目录或错误联接时先比较内容，把要保留的差异合入仓库，再用 `--repair --adopt`。原目录或原联接会备份至用户目录下的 `Unity-agent-links-<时间>`，脚本不会自动合并文件。用户角色目录存在其他角色时会停止。不要对联接执行递归删除。新增 Skill 或移动仓库后重新执行预览和修复，普通内容修改立即反映到联接目标。客户端可能需要新会话才能重新发现配置。
+从全量安装升级时，先检查 `--dry-run` 列出的 `Archive`。执行 `--install` 或 `--repair` 会补齐缺失项，并把指向当前仓库同名技能的多余联接（含旧 Codex 别名）移到 `~/Unity-agent-links-<时间>/`，保留原目录结构。实体技能、系统文件和其他来源的无关入口保持原样。需要撤回时，先确认原位空闲，再将备份联接移回对应目录。不要递归删除联接。
+
+遇到 `Conflict` 时先核对同名项，合并要保留的差异后使用 `--repair --adopt` 备份并切换。用户角色目录存在其他角色时脚本会停止。验收时 `--check` 应报告 23 个联接（18 个技能、4 个角色目录、1 个仓库内部联接），待修改、冲突和待归档均为 0。新开会话刷新技能列表。新增仓库技能不会增加用户级入口。
 
 | 客户端 | 用户级角色目录 | 用户级 Skill 入口 |
 |---|---|---|
-| Codex | `~/.codex/agents` | `~/.agents/skills`，兼容原有的 `~/.codex/skills` 入口，保留系统 Skill |
+| Codex | `~/.codex/agents` | `~/.agents/skills`，无需在 `~/.codex/skills` 重复联接 |
 | Claude Code | `~/.claude/agents` | `~/.claude/skills` |
 | Gemini CLI | `~/.gemini/agents` | `~/.agents/skills` |
 | Antigravity | `~/.gemini/config/agents` | `~/.gemini/config/skills` |
 
-四端从 [7 个通用角色](../agents/) 生成各自配置。Gemini CLI 和 Antigravity 默认继承会话模型。Antigravity 另外保留 [2 个只读 ACP 角色](../agents/antigravity/)，独立调研和评审仍使用原角色名。每个 Skill 按名称联接到本目录，其他来源的无关条目会保留。不要再让 CC Switch 或其他安装器向相同入口同步副本。联接不会安装客户端、授予工具权限或配置登录态。
+四端从 [7 个通用角色](../agents/) 生成各自配置。Gemini CLI 和 Antigravity 默认继承会话模型。Antigravity 另外保留 [2 个只读 ACP 角色](../agents/antigravity/)，独立调研和评审仍使用原角色名。避免让 CC Switch 或其他安装器向相同入口同步副本。联接不会安装客户端、授予工具权限或配置登录态。
 
 此处的四端安装适用于本地仓库。单独分发的四队 ZIP 仍只包含 Codex 和 Claude Code 的七个角色以及 Antigravity 的两项专项角色和五个对应 Skill。
 

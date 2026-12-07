@@ -35,6 +35,16 @@ def data_root():
     return codex_home()/"unity-engine-squad"
 
 
+def acp_skills(config):
+    """Use the checkout only when its native agents are linked into this profile."""
+    skills = Path(__file__).resolve().parents[2]
+    agents = config / "agents"
+    if (skills.parent.name == ".agents" and agents.is_dir()
+            and agents.resolve() == skills.parents[1] / "antigravity/agents"):
+        return skills
+    return config / "skills"
+
+
 def settings():
     cfg = data_root()/"network.json"
     return json.loads(cfg.read_text(encoding="utf-8-sig")) if cfg.is_file() else {"proxy":"company"}

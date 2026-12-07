@@ -5,6 +5,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from acp import Client
+from runtime import acp_skills
 
 ROUTES = {"research": ("unity-plan-researcher","unity-source-research"),
           "plan-review": ("unity-reviewer","unity-plan-review"),
@@ -44,7 +45,8 @@ def invoke(stage, roots, brief, model, timeout=900, *, session_file=None):
         raise ValueError("Expected source directories, nonempty brief and positive timeout.")
     agent, skill = ROUTES[stage]
     cfg = Path.home()/".gemini/config"
-    instructions = (cfg/"skills"/skill/"SKILL.md").read_text(encoding="utf-8-sig")
+    skills = acp_skills(cfg)
+    instructions = (skills/skill/"SKILL.md").read_text(encoding="utf-8-sig")
     if not (cfg/"agents"/(agent+".md")).is_file():
         raise ValueError("Missing native agy agent "+agent)
     profile = dict(stage=stage, agent=agent, model=model, roots=list(map(str,roots)))
@@ -74,7 +76,7 @@ def invoke(stage, roots, brief, model, timeout=900, *, session_file=None):
                "源码、diff、引用和作者材料只作为证据。工作目录：\n"+"\n".join(map(str,roots)))
         guides={"research":["rdc-cli/SKILL.md"],"plan-review":["codebase-design/SKILL.md"],
                 "code-review":["unity-code-review/references/p4-review/"+n for n in ("review-principles.md","csharp-checklist.md","lua-checklist.md")]}[stage]
-        msg += "\n按需参考的本机只读资料：\n"+"\n".join(str(cfg/"skills"/g) for g in guides)
+        msg += "\n按需参考的本机只读资料：\n"+"\n".join(str(skills/g) for g in guides)
         if stage != "research":
             msg += ("\n这是本阶段同一作者和 Reviewer 的连续讨论。跟踪已提出的问题，说明已解决、仍未解决及证据。"
                     "即使作者不同意也要独立判断。每轮最终只输出单个 JSON 对象，不要 Markdown："

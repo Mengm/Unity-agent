@@ -14,7 +14,7 @@ from uuid import uuid4
 import zipfile
 
 sys.dont_write_bytecode = True
-from runtime import atomic, child_env, codex_home, data_root, default_exe, executable, settings, validate_proxy
+from runtime import atomic, acp_skills, child_env, codex_home, data_root, default_exe, executable, settings, validate_proxy
 
 SOURCE = Path(__file__).resolve().parents[1]
 NAME = "unity-engine-squad"
@@ -181,6 +181,15 @@ def get_agy(mode):
 
 def installed_file_matches(area, base, name, blob):
     dst = base / name
+    if area == "agy" and acp_skills(base) != base / "skills":
+        if name.startswith("skills/"):
+            source = acp_skills(base) / name.split("/", 1)[1]
+            if source.read_bytes().replace(b"\r\n", b"\n") != blob.replace(b"\r\n", b"\n"):
+                raise ValueError(f"Check repository ACP skill with generate_agents.py --check: {source}")
+            return True
+        if name.startswith("agents/") and dst.stem in AGENTS and dst.is_file():
+            marker = "---\n" + GENERATED + "antigravity/" + dst.name + "\n"
+            return dst.read_text(encoding="utf-8-sig").startswith(marker)
     if not dst.is_file():
         return False
     actual = dst.read_bytes()

@@ -1,5 +1,9 @@
 # 安装 Unity 四个小队
 
+**Windows 本地仓库安装**　已有 Unity-agent 仓库时，在仓库根目录运行 `python -B scripts/generate_agents.py`，再依次运行 `python -B scripts/install_links.py --dry-run`、`--install` 和 `--check`（后两步替换末尾参数）。四端只联接 `bytedance-auth`、`bytedance-codebase`、`unity-bugfix-squad`、`unity-crash-squad`、`unity-engine-squad`、`unity-performance-squad`。其余技能由角色从仓库按需读取。升级时多余的同源联接会移至 `~/Unity-agent-links-<时间>/`。详见仓库 `.agents/skills/README.md` 的“四端安装与升级”。
+
+**独立 ZIP 安装**　以下步骤适用于没有源码仓库的机器。ZIP 自带 Antigravity 所需的五个配套技能文件，避免在同一用户目录混用两种安装方式。
+
 **一个压缩包、四个入口，共用七个角色的 Codex 和 Claude Code 配置、两个反重力 Agent 和一套调度脚本。** 将整个 ZIP 复制到目标机器并解压。不要只复制 SKILL.md，也不用复制开发机的用户目录。需要已安装的 Codex，以及可运行的 Python 3.9+。缺少官方 Antigravity CLI 时安装器会从 Google 下载，其命令名是 `agy`。默认网络模式适用于能连接公司内网代理的机器。
 
 本版用官方 [Antigravity ACP](https://antigravity.google/docs/cli/acp)。agy 需支持 ACP v1、session/load 和模型选择；本机验证的版本为 1.5.24。升级旧版小队时，在下述安装命令末尾加 `--replace`，安装器会备份有差异的文件。

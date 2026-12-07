@@ -31,6 +31,10 @@ class Clients(unittest.TestCase):
                 elif client == "antigravity":
                     self.assertEqual(meta["commandExecutionPolicy"], "off")
                     self.assertNotIn("run_command", meta["tools"])
+                    self.assertNotIn("skills", meta)
+                    for skill in gen.squad_release.SPECIALISTS[name]:
+                        self.assertIn(skill, body)
+                self.assertIn(".agents/skills/<技能名>/", body)
 
 
 @unittest.skipUnless(os.name == "nt", "NTFS junctions")
@@ -50,6 +54,40 @@ class Junctions(unittest.TestCase):
         for dst, src in self.pairs:
             if links.matches(dst, src):
                 dst.rmdir()
+
+    @patch.dict(os.environ, CODEX_HOME="", CLAUDE_CONFIG_DIR="")
+    def test_six_skills_and_legacy_migration(self):
+        from _winapi import CreateJunction
+        expected = {"bytedance-auth", "bytedance-codebase", "unity-bugfix-squad",
+                    "unity-crash-squad", "unity-engine-squad", "unity-performance-squad"}
+        pairs = list(links.layout(self.home))
+        roots = links.skill_dirs(self.home)
+        aliases = self.home / ".codex/skills"
+        for folder in (*roots, aliases):
+            self.assertEqual({dst.name for dst, _ in pairs if dst.parent == folder},
+                             set() if folder == aliases else expected)
+            folder.mkdir(parents=True)
+            CreateJunction(str(links.SKILLS / "rdc-cli"), str(folder / "rdc-cli"))
+        (aliases / ".system").mkdir()
+        CreateJunction(str(self.a), str(aliases / "personal"))
+        retire = list(links.obsolete(self.home, pairs))
+        self.assertEqual(len(retire), 4)
+        links.install(self.home, [], retire)
+        self.assertEqual(list(links.obsolete(self.home, pairs)), [])
+        self.assertTrue((aliases / ".system").is_dir())
+        self.assertTrue(links.matches(aliases / "personal", self.a))
+        self.assertEqual(len(list(self.home.glob("Unity-agent-links-*/**/rdc-cli"))), 4)
+
+    def test_acp_repository_and_portable_paths(self):
+        import sys
+        from _winapi import CreateJunction
+        with patch.object(sys, "path", [str(links.SKILLS / "unity-engine-squad/scripts"), *sys.path]):
+            from runtime import acp_skills
+        self.assertEqual(acp_skills(self.home), self.home / "skills")
+        CreateJunction(str(links.ROOT / "antigravity/agents"), str(self.home / "agents"))
+        self.assertEqual(acp_skills(self.home), links.SKILLS)
+        for skill in gen.squad_release.ACP_FILES:
+            self.assertTrue((acp_skills(self.home) / skill / "SKILL.md").is_file())
 
     def test_adopt_repair_repeat(self):
         plan = list(links.inspect(self.home, self.pairs))
@@ -81,8 +119,11 @@ class Junctions(unittest.TestCase):
             if Path(dst) == self.b:
                 raise OSError("injected failure")
             CreateJunction(src, dst)
+        old = self.home / "old"
+        CreateJunction(str(links.SKILLS / "rdc-cli"), str(old))
         with patch("_winapi.CreateJunction", fail_second), self.assertRaisesRegex(OSError, "injected"):
-            links.install(self.home, list(links.inspect(self.home, self.pairs)))
+            links.install(self.home, list(links.inspect(self.home, self.pairs)), [(old, links.SKILLS / "rdc-cli")])
+        self.assertTrue(links.matches(old, links.SKILLS / "rdc-cli"))
         self.assertEqual((self.a / "local.txt").read_text(), "keep")
         self.assertFalse(self.b.exists())
 

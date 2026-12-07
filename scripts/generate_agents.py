@@ -99,15 +99,14 @@ def instructions(meta, body, client, user, portable):
     # These routes are conditional, including capture, deployment and external writes.
     if portable:
         location = "共享技能按需单独安装，优先使用目标项目的技能或 `~/.agents/skills/<技能名>/`，缺少依赖时说明缺口。"
-    elif client in ("gemini", "antigravity"):
-        base = "~/.gemini/config/skills" if client == "antigravity" else "~/.agents/skills"
-        location = f"在目标项目的 `.agents/skills/<技能名>/` 或用户目录 `{base}/<技能名>/` 读取技能。"
     elif user:
         location = f"共享技能目录为 `{SKILLS.as_posix()}/<技能名>/`。"
     else:
+        project = "antigravity" if client == "antigravity" else f".{client}"
+        config = ".gemini/config" if client == "antigravity" else project
         location = (
-            f"从本角色所在的 `.{client}/agents` 真实目录向上两级定位 Unity-agent 仓库。"
-            f"跨项目时先解析 `~/.{client}/agents` 的目录联接。"
+            f"从本角色所在的 `{project}/agents` 真实目录向上两级定位 Unity-agent 仓库。"
+            f"跨项目时先解析 `~/{config}/agents` 的目录联接。"
             "在该仓库的 `.agents/skills/<技能名>/` 读取技能。"
         )
     lines = [body, "", "## 按任务选择技能", ""]

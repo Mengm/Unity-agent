@@ -9,11 +9,8 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILLS = ROOT / ".agents/skills"
-# Preserve existing Codex entry points for scripts that explicitly use ~/.codex.
-CODEX_ALIASES = """code-review codebase-design debug-live dxgi-flicker-capture find-skills
-il2cpp-gameassembly-hotfix jnfs-unpack lark-base lark-doc prototype rdc-cli research
-resolving-merge-conflicts t3-player-full-dump teach ticket-orchestrator triage
-unity-player-profiler-capture unity-runtime-memory-edit""".split()
+USER_SKILLS = ("bytedance-auth", "bytedance-codebase", "unity-bugfix-squad",
+               "unity-crash-squad", "unity-engine-squad", "unity-performance-squad")
 
 
 def linked(path):
@@ -26,23 +23,43 @@ def matches(path, target):
     )
 
 
-def layout(home):
+def clients(home):
     codex = Path(os.environ.get("CODEX_HOME") or home / ".codex").expanduser().absolute()
     claude = Path(os.environ.get("CLAUDE_CONFIG_DIR") or home / ".claude").expanduser().absolute()
     gemini = home / ".gemini"
+    return codex, claude, gemini
+
+
+def skill_dirs(home):
+    _, claude, gemini = clients(home)
+    return home / ".agents/skills", claude / "skills", gemini / "config/skills"
+
+
+def layout(home):
+    codex, claude, gemini = clients(home)
     for client, dest in ((".codex", codex), (".claude", claude), (".gemini", gemini),
                          ("antigravity", gemini / "config")):
         yield dest / "agents", ROOT / client / "agents"
     yield ROOT / ".claude/skills", SKILLS
-    entries = sorted(p.parent for p in SKILLS.glob("*/SKILL.md"))
-    if not entries:
-        raise ValueError("Missing shared skills")
-    for dest in (home / ".agents/skills", claude / "skills", gemini / "config/skills"):
-        for target in entries:
-            yield dest / target.name, target
-    for name in CODEX_ALIASES:
-        if (SKILLS / name / "SKILL.md").is_file():
-            yield codex / "skills" / name, SKILLS / name
+    for name in USER_SKILLS:
+        if not (SKILLS / name / "SKILL.md").is_file():
+            raise ValueError(f"Missing required skill: {name}")
+        for dest in skill_dirs(home):
+            yield dest / name, SKILLS / name
+
+
+def obsolete(home, pairs):
+    """Only retire same-name junctions owned by this checkout, including old Codex aliases."""
+    keep = {dst for dst, _ in pairs}
+    codex, _, _ = clients(home)
+    for folder in dict.fromkeys((*skill_dirs(home), codex / "skills")):
+        if not folder.is_relative_to(home) or folder.is_relative_to(ROOT) or folder.resolve() != folder:
+            raise ValueError(f"Unsafe or redirected skill directory: {folder}")
+        if folder.is_dir():
+            for dst in sorted(folder.iterdir()):
+                src = SKILLS / dst.name
+                if dst not in keep and matches(dst, src) and (src / "SKILL.md").is_file():
+                    yield dst, src
 
 
 def inspect(home, pairs):
@@ -69,13 +86,26 @@ def inspect(home, pairs):
         yield dst, src, exists
 
 
-def install(home, plan):
+def install(home, plan, retire=()):
     from _winapi import CreateJunction
     backup = home / ("Unity-agent-links-" + datetime.now().strftime("%Y%m%d-%H%M%S-%f"))
     if os.path.lexists(backup) or backup.resolve() != backup:
         raise ValueError(f"Unsafe backup: {backup}")
     done = []
+    moved = []
     try:
+        for dst, src in retire:
+            if (dst.parent.resolve() != dst.parent or not dst.is_relative_to(home)
+                    or dst.is_relative_to(ROOT) or not matches(dst, src)):
+                raise ValueError(f"Junction changed: {dst}")
+            saved = backup / dst.relative_to(home)
+            saved.parent.mkdir(parents=True, exist_ok=True)
+            if saved.parent.resolve() != saved.parent:
+                raise ValueError(f"Redirected backup: {saved}")
+            dst.rename(saved)
+            moved.append((dst, saved))
+            if not matches(saved, src):
+                raise ValueError(f"Failed backup verification: {saved}")
         for dst, src, exists in plan:
             if list(inspect(home, [(dst, src)])) != [(dst, src, exists)]:
                 raise ValueError(f"Destination changed: {dst}")
@@ -97,6 +127,9 @@ def install(home, plan):
                 dst.rmdir()  # Unlink the junction only. Never recurse into its target.
             if saved and not os.path.lexists(dst):
                 saved.rename(dst)
+        for dst, saved in reversed(moved):
+            if not os.path.lexists(dst):
+                saved.rename(dst)
         raise
     if backup.exists():
         print("Backups:", backup)
@@ -115,16 +148,19 @@ def main():
     home = Path.home().resolve()
     pairs = list(layout(home))
     plan = list(inspect(home, pairs))
+    retire = list(obsolete(home, pairs))
     conflicts = [dst for dst, _, exists in plan if exists]
-    print(f"{len(pairs)} junctions, {len(plan)} to change, {len(conflicts)} conflicts")
+    print(f"{len(pairs)} junctions, {len(plan)} to change, {len(conflicts)} conflicts, {len(retire)} to archive")
     if not args.install:
         for dst, src, exists in plan:
             print("Conflict" if exists else "Missing", dst, "->", src)
-        return int(args.check and bool(plan))
+        for dst, src in retire:
+            print("Archive", dst, "->", src)
+        return int(args.check and bool(plan or retire))
     if conflicts and not args.adopt:
         raise ValueError("Review --dry-run before using --adopt: " + ", ".join(map(str, conflicts)))
-    install(home, plan)
-    if list(inspect(home, pairs)):
+    install(home, plan, retire)
+    if list(inspect(home, pairs)) or list(obsolete(home, pairs)):
         raise ValueError("Post-install verification failed")
     print("Verified all four clients.")
     return 0

@@ -24,7 +24,7 @@ tools:
 ## 按任务选择技能
 
 优先遵循目标项目指定的流程。根据实际输入选用下列技能，先读取对应 SKILL.md，再按需读取参考资料和脚本。
-在目标项目的 `.agents/skills/<技能名>/` 或用户目录 `~/.gemini/config/skills/<技能名>/` 读取技能。脚本相对技能目录定位，工作目录仍以目标项目为准。
+从本角色所在的 `antigravity/agents` 真实目录向上两级定位 Unity-agent 仓库。跨项目时先解析 `~/.gemini/config/agents` 的目录联接。在该仓库的 `.agents/skills/<技能名>/` 读取技能。脚本相对技能目录定位，工作目录仍以目标项目为准。
 遵守当前角色、阶段、技能启用状态及用户授权。仅按需采集、改动环境或对外发布。交付时注明实际技能、证据和未验证项。
 
 - local-crash-analysis：离线分析本地 crash.dmp、Player.log 和匹配的 PDB。
