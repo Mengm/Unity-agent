@@ -1,0 +1,4 @@
+interface:
+  display_name: "Unity 崩溃修复小队"
+  short_description: "分析 Unity 转储、卡死和 GPU Hang，验证故障链与修复"
+  default_prompt: "用 $unity-crash-squad 调查这次 Unity 崩溃或挂起，区分原始故障、检测位置和最终退出原因。"

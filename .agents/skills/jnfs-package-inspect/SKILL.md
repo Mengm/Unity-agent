@@ -134,12 +134,14 @@ lark-cli drive +import --as user `
 
 ## Examples
 
+将 `ManifestPath` 和 `GameDataDir` 分别设为实际 manifest 文件和包体的 `Game_Data/StreamingAssets/res` 目录。
+
 ### 例 1：T3_shiwan PC 包体全览 + 飞书
 
 ```powershell
 python scripts/jnfs_inspect.py report `
-    "D:\ps5文档\StandaloneWindows64_common_full.json" `
-    --game-data "C:\...\T3_shiwan\Game_Data\StreamingAssets\res" `
+    $ManifestPath `
+    --game-data $GameDataDir `
     -o "T3ShiwanReport"
 
 Set-Location "T3ShiwanReport"
@@ -152,16 +154,17 @@ lark-cli drive +import --as user --file ".\report.xlsx" --type sheet `
 ### 例 2：审一批资产是否入包
 
 ```bash
-cat > /tmp/wanted.txt <<EOF
+wanted=$(mktemp) || exit 1
+cat > "$wanted" <<EOF
 Assets/Res/GUI/StartUp/Start.prefab
 Assets/Res/GUI/StartUp/JNSettingInfo.json
 Assets/Res/Foo/NotExist.prefab
 EOF
 
 python scripts/jnfs_inspect.py lookup \
-    "D:/ps5文档/StandaloneWindows64_common_full.json" \
-    --from-file /tmp/wanted.txt \
-    --game-data "C:/.../T3_shiwan/Game_Data/StreamingAssets/res"
+    "$ManifestPath" \
+    --from-file "$wanted" \
+    --game-data "$GameDataDir"
 ```
 
 ## Dependencies

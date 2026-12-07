@@ -79,10 +79,10 @@ description: 解析 JNFS/UnityFS 包体中的 Shader 变体数据，扫描材质
 - 如果用户明确说“不上传飞书”“只本地生成”“不要 Excel”，按用户要求跳过对应步骤。
 - 如果 CLI 因 sandbox、登录或 scope 权限失败，按 `lark-shared` 的最小授权流程处理；不要把 Excel 改成普通文件上传来绕过导入失败。
 
-标准命令：
+将 `$SkillDir` 设为当前 `SKILL.md` 所在目录。
 
 ```powershell
-python C:\workflow\skills\shader-variant-analyzer\scripts\shader_variant_analyzer.py `
+python "$SkillDir\scripts\shader_variant_analyzer.py" `
   "<Game_Data路径>" `
   -o "<输出目录>"
 
@@ -268,7 +268,7 @@ python scripts/shader_variant_analyzer.py <game_data_dir> --no-xlsx [-o output_d
 
 # 完整示例
 python skills/shader-variant-analyzer/scripts/shader_variant_analyzer.py \
-    "C:/Users/Admin/Downloads/T3_development/Game_Data" \
+    "<包体目录>/Game_Data" \
     --project-dir "Project-T3-zhengyang.solis-development/client" \
     -o ShaderReport
 ```

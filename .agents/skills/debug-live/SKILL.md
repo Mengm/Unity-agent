@@ -191,8 +191,8 @@ clear_all_breakpoints
 
 ### Debugging a single xUnit test in C#
 ```text
-add_breakpoint  fileFullPath=C:\Repo\Calculator.Tests\CalculatorTests.cs  lineContent="Assert.Equal(5, _calc.Add(2, 3));"
-start_debugging fileFullPath=C:\Repo\Calculator.Tests\CalculatorTests.cs  workingDirectory=C:\Repo  testName=Add_ReturnsSum
+add_breakpoint  fileFullPath=<repo-root>\Calculator.Tests\CalculatorTests.cs  lineContent="Assert.Equal(5, _calc.Add(2, 3));"
+start_debugging fileFullPath=<repo-root>\Calculator.Tests\CalculatorTests.cs  workingDirectory=<repo-root>  testName=Add_ReturnsSum
 # pauses inside the test
 step_into
 get_variables_values

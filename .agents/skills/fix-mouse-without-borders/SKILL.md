@@ -137,7 +137,7 @@ Verify `PnPCapabilities` now reads `24`. Reading back the whole class key as a n
 
 If Step 0 showed repeated `SaveSettings ... being used by another process`, multiple MWB instances are fighting over the same file. It corrupts `MachinePool`, so the machines "forget" each other and handshakes keep failing.
 
-On 0.100.x, **service mode makes this worse, not better** — you go from two writers (main + Helper) to three (SYSTEM main ×2 + user-session Helper), all writing the same `C:\Users\<you>\AppData\Local\Microsoft\PowerToys\MouseWithoutBorders\settings.json`. Upgrading to ≥ 0.101 is what actually stops it.
+On 0.100.x, **service mode makes this worse, not better** — you go from two writers (main + Helper) to three (SYSTEM main ×2 + user-session Helper), all writing the same `%LOCALAPPDATA%\Microsoft\PowerToys\MouseWithoutBorders\settings.json`. Upgrading to ≥ 0.101 is what actually stops it.
 
 Do not expect enabling service mode to clear this on its own, and do not judge it from the first minute of logs after a restart — the counters start at zero and take a few minutes to reveal the real rate.
 
@@ -163,7 +163,7 @@ Note **which side is closing the connection**. If every disconnect message says 
 Under service mode the logs move. The user-profile log stops updating and the live logs are under the SYSTEM profile, one GUID-prefixed file per instance — reading them needs admin:
 
 ```
-C:\Windows\System32\config\systemprofile\AppData\Local\Microsoft\PowerToys\MouseWithoutBorders\Logs\<version>\
+%SystemRoot%\System32\config\systemprofile\AppData\Local\Microsoft\PowerToys\MouseWithoutBorders\Logs\<version>\
 ```
 
 Several files there are one-line `*** Second instance, exiting...` stubs; ignore them and work with the ones that keep growing. The two real instances are distinguishable by `logon = True` (Winlogon desktop) vs `logon = False` (Default desktop).

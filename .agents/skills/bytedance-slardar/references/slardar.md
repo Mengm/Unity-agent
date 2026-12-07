@@ -8,22 +8,23 @@ Time handling matches `pc log list`: explicit `--start`/`--end` override URL `st
 
 ```bash
 bytedcli --json slardar pc alogfile list --aid 123 --did demo-device --date 2026-09-10
+bytedcli --json slardar pc alogfile list --aid 123 --did demo-device --date 2026-09-10 --scene ""
 bytedcli --json slardar pc alogfile list --aid 123 --did demo-device --start 1788969600 --end 1789056000 --region cn
 ```
 
 `--aid` and `--did` are required. Provide either `--date YYYY-MM-DD` (midnight to next midnight in Asia/Shanghai) or both `--start` and `--end` (UTC Unix seconds). `--region` defaults to `cn`; `--lang` defaults to `zh`. `--origin` overrides the global-site PC origin. Global sites `cn` and `i18n-tt` have verified PC origin mappings; other sites need an explicit origin. Control-plane authentication and the data `region` are independent.
 
-This reads `/api_v2/pc/file/file_report` with `os=pc`, `type=did`, `log_type=alog`, `merge=0`, for both `feedback` and `upload`. Each record in `data.files` contains only `name`, `start_time`, `end_time`, `log_type`, `size`, `scene`, and the complete `download_url`. Missing name, size or timestamps are `null`. The internal `tos_url` is used to construct the download link but is not repeated as a separate field; per-file device IDs and unused backend metadata are omitted. No nearest-file selection or 10-file limit is applied; repeated files across scenes remain separate records. `count` is the returned record count and `scene_counts` reports each source count.
+This reads `/api_v2/pc/file/file_report` with `os=pc`, `type=did`, `log_type=alog`, `merge=0`, for `feedback`, `upload`, and `IM` by default. Pass `--scene <scene>` to query only that scene. `--scene ""` explicitly sends `scene: ""` in the request; it does not omit the field or fall back to the default scenes. The output `scene` and `scene_counts` identify the queried scene, so their scene value/key is empty in this mode. Each record in `data.files` contains only `name`, `start_time`, `end_time`, `log_type`, `size`, `scene`, and the complete `download_url`. Missing name, size or timestamps are `null`. The internal `tos_url` is used to construct the download link but is not repeated as a separate field; per-file device IDs and unused backend metadata are omitted. No nearest-file selection or 10-file limit is applied; repeated files across scenes remain separate records. `count` is the returned record count and `scene_counts` reports each source count.
 
 `download_url` points to Slardar's `/api_v2/pc/file/download_v2` and requires the corresponding Slardar authentication (for example the same site's JWT header); it is not a public signed URL. This command does not download or decrypt files. JSON is a metadata list without a table-header row; use each full `download_url` with authenticated download tooling to fetch the file. Treat the output as sensitive. Successful empty responses have `count=0`, `files=[]`, and `complete=true`. API/authentication failures produce errors. Each scene is automatically paginated with `page_no` starting at 1 and `page_size=20` until all `count` records are returned. Changing totals, repeated pages, missing records or exceeding 1000 pages per scene produce `SLARDAR_PC_ALOGFILE_INCOMPLETE`; retry or narrow the time window. Repeated filenames are preserved because different uploads can have the same name.
 
 ## Command groups
 
-- `slardar web`: Web / Hybrid Query Assistant, Workflow Studio, Data Explore, Flex meta, alarms, JS errors, SOP, and Investigation.
+- `slardar web`: Web / Hybrid Query Assistant, Workflow Studio, Data Explore, Flex meta, alarms, and JS errors.
 - `slardar app`: Slardar App abnormal trends, issue logs, retrace/native stack symbolication, native symbol URLs, log file search/download, and encrypted ALog zip decrypt.
 - `slardar os`: Slardar OS issue event summaries and main-thread native stack symbolication.
 - `slardar pc`: PC dashboard metrics, native-crash issue/event/stack inspection, and direct PC / Media SDK detail-log queries by UID or DID.
-- `slardar perfsee`: Perfsee Lab project config, Settings Pages/Environment/permission/options, snapshot list/get/run, report list/get/download, and URL parsing.
+- `slardar perfsee`: Perfsee Lab project config, Settings Pages/Environment/permission/options, snapshot list/get/run, report list/get/download, bundle artifact/entrypoint/branch/SCM/app-version queries, and URL parsing.
 
 ## URL routing
 
@@ -35,16 +36,18 @@ This reads `/api_v2/pc/file/file_report` with `os=pc`, `type=did`, `log_type=alo
 - `/node/pc_detail/crash/overview`: use `slardar pc issue list --url "<url>"`. `/node/pc_detail/crash/detail`: use `slardar pc issue log --url "<url>"`.
 - `/node/pc_detail/logQuery_v2`: use `slardar pc log list --url "<url>"`; pass exactly one effective `--user-id` / `--device-id`, or let the URL supply it through `search_type/search_key`. Analyzer output redacts URL selectors.
 - Any Slardar Web URL (`*.bytedance.net`, `*.byteintl.net`, `*.tiktok-row.net`): when in doubt about which command to run, use `slardar web analyze-url --url <url>` first. It performs no network call and returns `kind`, `origin`, `controlPlane`, `bid`, `env`, `siteType`, `containerType`, `region`, `subregion`, `startTime`, `endTime`, `filterId`, `ruleId`, `issueId`, `rawParams`, plus a `suggestedCommands` array of the next bytedcli command(s) to run.
-- Web alarm page (`/node/web/alarm`): use `slardar web analyze-alarm-url`, then `slardar web alarm-history` and optionally `slardar web start-investigation`.
+- Web alarm page (`/node/web/alarm`): use `slardar web analyze-alarm-url`, then `slardar web alarm-history`.
 - `/node/web/kanban/detail/`: Slardar Web dashboard page. Prefer `slardar web dashboard get --url "<url>"` when the user wants one dashboard's detail, or `dashboard update-name|like|unlike|item add|update|delete|migrate-hybrid-v3 --url "<url>"` when operating on an existing dashboard. Use `dashboard create` for a new dashboard and `dashboard migrate` when the task starts from `aid + dashboard_detail`.
 - Web JS error page (`/node/web/js`): use `slardar web js-error-list`. For Hybrid / Lynx pages (URL has `site_type=hybrid&container_type=lynx`), forward the URL's `region`, `subregion`, `container_type` via the matching CLI options so Slardar narrows the result to the same container. When the URL carries `filter_id=<hex>`, pass `--filter-id <hex>` to replicate the saved filter exactly (the CLI will resolve it via `/api_web/flex/store/get`); use `slardar web js-error-filter-get` first if you want to inspect or capture the underlying `filter_conditions` for reuse.
 - Web Data Explore: use `slardar web data ev-types|columns|trend|list|get|session-list|event-detail|action-detail`. Prefer `data list` for event rows, then `data get --dh-key <dh-key>` for one row's full `metric_map/json`.
 - `/perfsee/projects/<projectId>/lab`: Perfsee Lab page. Use `slardar perfsee project config`, `snapshot list|get|run`, and `report list|get|download`. Report URLs containing `/lab/reports/<reportId>` can be passed directly to report commands.
 - `/perfsee/projects/<projectId>/settings/<name>`: Perfsee Settings page. Use `slardar perfsee permission get`, `setting get`, `page list|get|create|update|delete`, and `environment list|get|create|update|delete`.
+- Perfsee bundle analysis: use `artifact get|download|list|search`, `entrypoint list`, `branch list`, `scm list`, and `version list|get`. Pass `--project-id` (or a `/perfsee/projects/<projectId>/...` URL) with the same auth options as Lab commands. Default `artifact list` (`--view entrypoints`) queries analyzed entrypoint history; pass `--view artifacts` to query the `Artifact` table across all statuses (`Pending`, `Running`, `Passed`, `Failed`, including records without entrypoints) by `--hash`, `--branch`, `--name` (`--exact` for exact match instead of prefix match), `--scm`, `--bid`, `--release`, `--env`, `--version`, `--goofy`, and `--page`/`--page-size`/`--page-token`. `--view artifacts` does not support `--from`/`--to`/`--baseline`, and `status === "Passed"` only indicates analysis completion (not business bundle-gate approval). `artifact list --fields names` returns configured artifact names; `entrypoint list --fields names` returns entrypoint names.
+- `/perfsee/projects/<projectId>/bundle/<artifactId>` URLs are supported by `artifact get|download|list|search` and `entrypoint list`. The URL's `baseline` query selects the baseline for `artifact get|download`; entrypoint history and script lookup resolve the artifact and apply its branch/artifact name/hash (and bid/release/env for script lookup) as query filters. In `artifact list --view artifacts`, bundle branch/name/hash defaults apply only when none of these three selectors is explicit.
+- `artifact download` defaults to both current and baseline artifacts and downloads `content`, `source-context`, `report`, `module-map`, and `module-reasons` when those links exist. `content` is the bundleContent JSON consumed for module trees; `source-context` contains `buildOptions`. Add `build` only when the uploaded tar is needed.
+- `artifact search --file` expects Lighthouse script basenames such as `main.29537b4d.js` or `7036.4f7cd814.js`. Full uploaded paths such as `static/js/main...js` do not match.
 
 ## Web / Hybrid
-
-When the user intent indicates troubleshooting (`排查` / `排障` / `探索` / `分析`), prefer running a full Slardar Investigation chain via `alarm-history -> start-investigation -> get-investigation`.
 
 ```bash
 # Query Slardar Web Assistant
@@ -55,18 +58,6 @@ bytedcli slardar web alarm-rule-list --origin <slardar-origin> --bid <bid> --sit
 
 # Call raw alarm history
 bytedcli slardar web alarm-history --origin <slardar-origin> --bid <bid> --site-type web --rule-id <rule-id> --start-time <start-time> --end-time <end-time> --env <env>
-
-# Start investigation by alarm history id
-bytedcli slardar web start-investigation --history-id <history_id> --origin <slardar-origin>
-
-# Get investigation details by investigation id
-bytedcli slardar web get-investigation --investigation-id <investigation_id> --origin <slardar-origin>
-
-# Create SOP
-bytedcli slardar web create-sop --bid <bid> --name <name> --runbook <runbook> --target-metric <target_metric> --origin <slardar-origin>
-
-# Get SOP details by sop id
-bytedcli slardar web get-sop --bid <bid> --sop-id <sop_id> --origin <slardar-origin>
 
 # Analyze a Slardar alarm URL
 bytedcli slardar web analyze-alarm-url --url "<slardar-alarm-url>"
@@ -299,6 +290,55 @@ bytedcli slardar perfsee report download \
   --url "https://slardar.example/perfsee/projects/demo-project/lab/reports/85/overview" \
   --kind lhr,requests,trace \
   -o ./perfsee-report
+
+# Inspect bundle artifacts, entrypoint sizes, branches, SCMs, and app versions
+bytedcli slardar perfsee artifact list --fields names \
+  --url "https://slardar.example/perfsee/projects/demo-project/lab"
+
+bytedcli slardar perfsee artifact list \
+  --url "https://slardar.example/perfsee/projects/demo-project/lab" \
+  --branch main --name main --page 1 --page-size 20
+
+# Query full-status Artifact records (Pending/Running/Passed/Failed) by commit hash
+bytedcli --json slardar perfsee artifact list \
+  --url "https://slardar.example/perfsee/projects/demo-project/lab" \
+  --view artifacts --hash <commit-hash> --name demo-app --exact --page 1 --page-size 20
+
+bytedcli slardar perfsee artifact search \
+  --url "https://slardar.example/perfsee/projects/demo-project/bundle/7797?baseline=7795" \
+  --file main.29537b4d.js --bid <bid>
+
+bytedcli slardar perfsee artifact get \
+  --url "https://slardar.example/perfsee/projects/demo-project/bundle/7797?baseline=7795"
+
+bytedcli slardar perfsee artifact download \
+  --url "https://slardar.example/perfsee/projects/demo-project/bundle/7797?baseline=7795" \
+  --set both --kind content,source-context -o ./perfsee-artifact
+
+bytedcli slardar perfsee entrypoint list \
+  --url "https://slardar.example/perfsee/projects/demo-project/bundle/7797?baseline=7795" \
+  --page 1 --page-size 20
+
+bytedcli slardar perfsee entrypoint list \
+  --url "https://slardar.example/perfsee/projects/demo-project/lab" \
+  --artifact-name main --branch main --scm <scm-name> --page 1 --page-size 20
+
+bytedcli slardar perfsee entrypoint list --fields names \
+  --url "https://slardar.example/perfsee/projects/demo-project/lab" \
+  --artifact-name main
+
+bytedcli slardar perfsee branch list \
+  --url "https://slardar.example/perfsee/projects/demo-project/lab"
+bytedcli slardar perfsee scm list \
+  --url "https://slardar.example/perfsee/projects/demo-project/lab"
+
+bytedcli slardar perfsee version list \
+  --url "https://slardar.example/perfsee/projects/demo-project/lab" \
+  --name main --branch main --page 1 --page-size 20
+
+bytedcli slardar perfsee version get \
+  --url "https://slardar.example/perfsee/projects/demo-project/lab" \
+  --hash <commit-hash> --scm <scm-name> --version <app-version>
 
 # Trigger configured-page or temporary snapshots
 bytedcli slardar perfsee snapshot run \
@@ -979,3 +1019,5 @@ Where `region-map.json` contains the full list of synced regions (each entry nee
   { "entity_id": "100003", "entity_region": "eu_ttp" }
 ]
 ```
+
+Artifact cursor pagination (`--view artifacts`): when `has_next_page=true` and `next_page_token` is non-null, pass `next_page_token` to `--page-token` and omit `--page`. `next_page_token` is derived from the backend end cursor only when another page exists; it is `null` on the last page. `end_cursor` preserves the raw backend end cursor and can remain non-null on the last page. Stop when `has_next_page` is not `true` or `next_page_token` is `null`; do not use `end_cursor` to decide whether to continue. Cursor continuation returns `page: null`; offset pagination returns its page number. `--page-token` cannot be combined with `--page > 1`. `--page-size` must be between 1 and 100. Bundle URLs supply branch/name/hash defaults only when none of these three filters is explicit; an explicit `--hash` queries across branches unless `--branch` is also supplied.

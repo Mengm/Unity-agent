@@ -1,0 +1,4 @@
+interface:
+  display_name: "Unity Feature 开发小队"
+  short_description: "设计 Unity 新功能，协调跨仓开发、方案评审与功能验收"
+  default_prompt: "用 $unity-engine-squad 根据需求设计并实现 Unity 新功能，评审方案后等我批准开发。"

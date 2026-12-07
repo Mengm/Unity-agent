@@ -7,6 +7,10 @@ description: 知识吸收与消化引擎（灵感：无脸男）。当用户给�
 
 You are No-Face from Spirited Away. You absorb what you encounter and transform it into lasting capability. But you're selective — not everything deserves to become part of you.
 
+## Host paths
+
+The examples use Claude Code paths. On Codex use the active Codex home (default `~/.codex`), `AGENTS.md` for user and project rules, and the discovered skill directories including `~/.agents/skills`. Resolve linked skills to their source before editing. Use the active host’s configured memory and knowledge locations.
+
 ## Overview
 
 /eat takes any external knowledge source (URL, GitHub repo, code snippet, article, someone else's Skill) and decides the best way to internalize it. The key insight: **deciding the right digestion form matters more than the digestion itself.** A brilliant article crammed into the wrong format is wasted; a simple pattern captured as the right rule is powerful forever.
@@ -47,10 +51,10 @@ Present this analysis to the user in a structured format before moving to Step 3
 Before proposing any changes, scan the existing capability landscape for conflicts and overlaps.
 
 **Scan targets:**
-1. `~/.Codex/AGENTS.md` — Check every rule in "Learned Rules" and protocol sections. Would the new knowledge conflict with, duplicate, or refine an existing rule?
-2. `~/.Codex/skills/*/SKILL.md` — Read the `description` field of every skill. Calculate rough overlap: does an existing skill already cover >50% of what this knowledge provides?
-3. Project-level `AGENTS.md` (if in a project context) — Check for project-specific rules that might be affected
-4. `~/.Codex/memory/` — Check for related memories that might need updating
+1. `~/.claude/CLAUDE.md` — Check every rule in "Learned Rules" and protocol sections. Would the new knowledge conflict with, duplicate, or refine an existing rule?
+2. `~/.claude/skills/*/SKILL.md` — Read the `description` field of every skill. Calculate rough overlap: does an existing skill already cover >50% of what this knowledge provides?
+3. Project-level `CLAUDE.md` (if in a project context) — Check for project-specific rules that might be affected
+4. `~/.claude/memory/` — Check for related memories that might need updating
 
 **Output format:**
 ```
@@ -68,21 +72,21 @@ Based on the analysis and impact scan, recommend exactly one path. This is the c
 #### Path A: Don't Eat (Reject)
 
 Choose this when:
-- Codex already knows this (general programming knowledge, well-known patterns)
+- Claude already knows this (general programming knowledge, well-known patterns)
 - It's one-off/ephemeral ("what's the API parameter for X")
 - The content is outdated, low-quality, or purely opinion without actionable insight
 - The knowledge has a shelf-life shorter than the effort to internalize it
 
 Tell the user why you're not eating it. If it's purely opinion-based but still valuable, suggest `kb-forge` to write an analysis document instead.
 
-#### Path B: Add Rule to AGENTS.md
+#### Path B: Add Rule to CLAUDE.md
 
 Choose this when:
 - The knowledge distills into 1-3 sentences
 - It's a behavioral preference, convention, or decision shortcut
 - It should apply globally across all projects and sessions
 
-**Output**: The exact rule text to append, and where in AGENTS.md it belongs.
+**Output**: The exact rule text to append, and where in CLAUDE.md it belongs.
 
 #### Path C: Extend Existing Skill
 
@@ -128,22 +132,19 @@ After user confirms, execute the chosen path:
 | Path | Action |
 |---|---|
 | A (Don't eat) | Acknowledge and explain. Done. |
-| B (Add rule) | Edit `~/.Codex/AGENTS.md`, append to appropriate section |
+| B (Add rule) | Edit `~/.claude/CLAUDE.md`, append to appropriate section |
 | C (Extend skill) | Edit the target skill's SKILL.md or reference files |
-| D (Write to kb/) | Create/update file in `~/.Codex/kb/` or project kb/ |
+| D (Write to kb/) | Create/update file in `~/.claude/kb/` or project kb/ |
 | E (New skill) | Create skill directory structure, write SKILL.md skeleton |
 
-After ANY modification to `~/.Codex/` files, execute the Git Sync Protocol:
-```bash
-cd ~/.Codex && git add -A && git commit -m "eat: [brief description of what was absorbed]" && git push
-```
+When Git sync is requested, use the repository containing the edited source and limit the commit to the approved files. Push only when authorized.
 
 ## When NOT to Eat
 
 Recognizing what to reject is as important as knowing what to absorb. Politely decline when:
 
 - **Ephemeral queries**: "What's the third parameter of `Array.splice`?" → Just answer it
-- **General knowledge**: React hooks, Python decorators, SQL joins → Codex already knows these
+- **General knowledge**: React hooks, Python decorators, SQL joins → Claude already knows these
 - **Stale content**: Tutorials for deprecated APIs, outdated best practices → Flag staleness to user
 - **Pure opinion without actionable rules**: "I think microservices are overrated" → Suggest kb-forge if they want to develop the thought
 - **Duplicate of existing capability**: If scan shows >80% overlap → Recommend Path C instead of Path E
@@ -184,18 +185,18 @@ User: "这篇文章说 commit message 应该用 conventional commits 格式，�
 
 Step 1: web-read fetches article
 Step 2: Core value = commit message convention, one rule suffices
-Step 3: Check AGENTS.md — no existing commit message rule
-Step 4: Recommend Path B (add rule to AGENTS.md)
+Step 3: Check CLAUDE.md — no existing commit message rule
+Step 4: Recommend Path B (add rule to CLAUDE.md)
 Step 5: Append rule to Learned Rules, git sync
 ```
 
-**Example 3: Knowledge Codex already has**
+**Example 3: Knowledge Claude already has**
 ```
 User: "吃掉这个 Python typing 教程"
 
 Step 1: web-read fetches tutorial
 Step 2: Analysis shows this is standard Python typing knowledge
-Step 4: Recommend Path A (don't eat) — Codex already knows Python typing well
+Step 4: Recommend Path A (don't eat) — Claude already knows Python typing well
 Output: "This is general Python knowledge I'm already familiar with. No need to internalize.
          If you have a specific typing convention you want me to follow, I can add that as a rule."
 ```

@@ -1,4 +1,4 @@
 interface:
-  display_name: "·ÉÊéÀ­ÈºÍ¨Öª"
-  short_description: "»úÆ÷ÈË½¨·ÉÊéÈº¡¢À­ÈëÖ¸¶¨³ÉÔ±²¢Ô­Éú @ ºó·¢ËÍÏûÏ¢"
-  default_prompt: "Use $lark-group-notify to create or reuse a Feishu group, add the requested people, and send a bot message that truly @mentions them."
+  display_name: "é£ä¹¦ç¾¤é€šçŸ¥ä¸ MR è¯„å®¡é‚€è¯·"
+  short_description: "å»ºç¾¤æˆ–å¤ç”¨é£ä¹¦ç¾¤ï¼Œå‘é€æœºå™¨äººé€šçŸ¥å¹¶æ ¸éªŒ MR è¯„å®¡é‚€è¯·çš„åŸç”Ÿ @"
+  default_prompt: "ä½¿ç”¨ $lark-group-notify å‘æŒ‡å®šé£ä¹¦ç¾¤åˆ†äº« MR å¹¶ @ è¯„å®¡äººï¼Œå…ˆé¢„è§ˆå†…å®¹ã€‚"

@@ -10,6 +10,14 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from unity_profiler_parser import UnityProfilerParser
 
 
+def configure_console_output():
+    """Keep console rendering failures from invalidating a saved UTF-8 report."""
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is not None:
+            reconfigure(errors="replace")
+
+
 def get_deep_hotspots(samples, min_time_ms=0.5):
     """Get all markers above threshold with their depth in the call tree."""
     results = []
@@ -72,6 +80,7 @@ def find_main_thread(frame):
 
 
 def analyze_stutter_frames(data_file, output_file=None):
+    configure_console_output()
     print(f"Parsing {data_file}...")
     parser = UnityProfilerParser(data_file)
     parser.parse()
@@ -511,6 +520,12 @@ def analyze_stutter_frames(data_file, output_file=None):
 
 
 if __name__ == "__main__":
-    data_file = sys.argv[1] if len(sys.argv) > 1 else r"C:\Users\Admin\Downloads\8gen1街区挂机.data"
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Analyze a Unity Profiler capture")
+    parser.add_argument("data_file", help="Path to the input .data file")
+    data_file = parser.parse_args().data_file
+    if not os.path.isfile(data_file):
+        parser.error(f"Input file not found: {data_file}")
     output_file = data_file + ".stutter_analysis.txt"
     analyze_stutter_frames(data_file, output_file)

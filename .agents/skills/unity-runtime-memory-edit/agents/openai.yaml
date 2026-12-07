@@ -1,0 +1,3 @@
+interface:
+  display_name: "Unity 运行时内存修改"
+  short_description: "Safely inspect and edit live Unity process memory"

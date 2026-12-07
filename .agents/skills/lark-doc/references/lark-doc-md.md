@@ -10,7 +10,7 @@
 
 | 符号 | Markdown 语法用途 | 转义写法 | 示例 |
 |------|-------------------|----------|------|
-| `\` | 转义符本身 | `\\` | `C:\\Users` → C:\Users |
+| `\` | 转义符本身 | `\\` | `folder\\Users` → folder\Users |
 | `` ` `` | 行内代码 | `` \` `` | `` 用 \` 包裹 `` |
 | `*` | 斜体 / 加粗 | `\*` | `3 \* 5 = 15` → 3 \* 5 = 15 |
 | `_` | 斜体 / 加粗 | `\_` | `foo\_bar\_baz` → foo\_bar\_baz |
@@ -41,11 +41,11 @@
 
 **导出 → 更新 工作流示例：**
 
-1. `docs +fetch` 导出得到 `C:\\Users\\test\[1\]`
-2. 用 `str_replace --pattern 'C:\\Users\\test\[1\]'` 匹配（直接使用导出的转义形式）
-3. `--content` 中的替换内容也要保持转义：`C:\\Users\\prod\[2\]`
+1. `docs +fetch` 导出得到 `folder\\Users\\test\[1\]`
+2. 用 `str_replace --pattern 'folder\\Users\\test\[1\]'` 匹配（直接使用导出的转义形式）
+3. `--content` 中的替换内容也要保持转义：`folder\\Users\\prod\[2\]`
 
-自行构造 Markdown 内容写入时同理：如字面文本 `a]b` 应写为 `a\]b`，`C:\Users` 应写为 `C:\\Users`。
+自行构造 Markdown 内容写入时同理：如字面文本 `a]b` 应写为 `a\]b`，`folder\Users` 应写为 `folder\\Users`。
 
 ## Shell 传参
 - **首选文件传参**：`--content` 支持 `@path/to/file.md`（读文件）和 `-`（读 stdin），彻底绕开 shell 转义；多行、含特殊字符、长文本强烈推荐。字面量以 `@` 开头时用 `@@` 转义（`--pattern` 不支持 `@file`）

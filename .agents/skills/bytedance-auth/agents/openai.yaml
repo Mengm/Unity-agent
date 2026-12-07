@@ -1,4 +1,4 @@
 interface:
   display_name: "ByteDance Auth"
-  short_description: "SSO login/status/logout for bytedcli"
-  default_prompt: "Use $bytedance-auth to login, check status, or fetch user info."
+  short_description: "ByteCloud, SSO, ZTI, and Titan auth for bytedcli"
+  default_prompt: "Use $bytedance-auth to authenticate bytedcli, inspect auth state, or obtain a site-scoped Titan Passport ID."

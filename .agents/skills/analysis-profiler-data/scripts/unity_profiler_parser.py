@@ -78,7 +78,7 @@ class MarkerInfo:
 class SampleInfo:
     """One profiler sample (begin/end pair already resolved)."""
     marker_name: str = ""
-    duration_ns: float = 0.0    # self time in nanoseconds
+    duration_ns: float = 0.0    # inclusive duration in nanoseconds
     start_time_ns: int = 0
     child_count: int = 0
     gc_alloc: int = 0

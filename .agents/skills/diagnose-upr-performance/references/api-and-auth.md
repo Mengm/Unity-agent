@@ -19,15 +19,18 @@
 凭据文件不要放在 skill 或报告输出目录内。示例不包含真实凭据。脚本不请求 OpenAI API key，也不发送任何数据到 OpenAI API；模型分析的正常用量与 UPR 的身份认证是两回事。
 
 <a id="local-cookie"></a>
-## 本机固定凭据文件
+## 用户级凭据文件
 
-用户已授权在本机保存并复用 `https://gtl-upr.dailygn.com` 的 Cookie，路径为：
+仅复用当前用户已授权保存的 `https://gtl-upr.dailygn.com` 凭据。以 `CODEX_HOME` 为根，未配置时使用当前用户的 `~/.codex`。在 PowerShell 中解析文件位置。
 
-`C:/Users/Admin/.codex/credentials/upr/gtl-upr.dailygn.com.cookie.txt`
+```powershell
+$codexDir = if ($env:CODEX_HOME) { $env:CODEX_HOME } else { Join-Path $HOME '.codex' }
+$cookieFile = Join-Path $codexDir 'credentials/upr/gtl-upr.dailygn.com.cookie.txt'
+```
 
 每次线上采集均从文件重新读取当前值；会话未指定新凭据、环境变量也未配置时，检查此路径并通过 `--cookie-file` 传给脚本。此凭据只发送到上述 HTTPS origin；其他报告站点需使用各自的凭据。纯离线分析不读取凭据。
 
-Cookie 过期时请用户刷新，并将用户随后提供的新 Cookie 覆盖保存到同一文件；如果用户已直接更新该文件，立即复用，无需再次索取路径。维护或更新本 skill 时保留本段路径与复用规则，凭据文件保持独立，skill 正文、脚本、报告和分享包均不包含 Cookie 值。
+Cookie 过期时请用户刷新，并将用户随后提供的新 Cookie 覆盖保存到同一文件；如果用户已直接更新该文件，立即复用，无需再次索取路径。维护时保留用户级路径解析与复用规则，凭据文件保持独立，skill 正文、脚本、报告和分享包均不包含 Cookie 值。
 
 <a id="missing-cookie"></a>
 ## 缺少／失效 Cookie 时的用户提示

@@ -42,14 +42,20 @@ Get content by URL.
 
 Options:
 - `--target <target>` — URL (alternative to positional arg)
+- `--force-refresh` — refresh cached ByteCloud JWT credentials for the target host in plain GET fallback (default: false); browser cookies and source-specific document parsers are unaffected
 
 GET fallback safety boundaries:
 - Only GET is supported.
+- To reacquire the target host's JWT credentials, use `bytedcli insearch get https://example.bytedance.net/api/status --force-refresh`. Check the nested HTTP status and body; outer `status: success` only means the fetch completed.
 - bytedcli-managed auth is selected automatically and only sent to the maintained ByteDance internal/TTP host allowlist.
 - URLs with username/password are rejected.
 - POST, PUT, PATCH, DELETE, arbitrary auth headers, and user-provided tokens are not supported.
 
 Supported URL patterns:
+- ByteCloud `/know/<product>/docs/<root-id>/<doc-id>` and `/know/<product>/docs/<doc-id>` — fetch the final document ID and prefer Markdown in text mode; the equivalent `/docs/` paths remain supported. Query and fragment are ignored when extracting the ID.
+- ByteCloud Codebase document URLs use `/docs/<product>/codebase/<tab>/<group>/<doc-key>` or the equivalent `/know/` path. Text mode reads Markdown and JSON mode reads document details. The short `codebase/<doc-key>` form looks up the key as a document ID.
+- Legacy ByteCloud `/docs/<product>/<id-1>/<id-2>` — preserve `id-1` as the document ID. Query and fragment are ignored.
+- ByteCloud `/know/<product>/wiki/<token>` and `/know/product/<product>` — the corresponding wiki and product-entry flows also support the `/know/` prefix.
 - `*.larkoffice.com/wiki/*` — Feishu wiki doc → markdown
 - `*.larkoffice.com/docx/*` — Feishu docx → markdown
 - `*.feishu.cn/wiki/*` — Feishu wiki doc → markdown
@@ -58,7 +64,7 @@ Supported URL patterns:
 - `*.bytedance.net/docs/*/wiki/*` — Cloud docs (wiki) → markdown
 - `cloud.bytedance.net/docs/product/*` — ByteCloud product docs entry → product metadata and related document URLs
 - `bytetech.info/articles/*` — ByteTech article URL → full markdown in text mode; structured detail in `--json`
-- `www.volcengine.com/docs/<libraryID>/<documentID>` — Volc Engine public doc → full markdown in text mode; structured detail (incl. `markdown`) in `--json`. Only full doc URLs with both IDs are supported; product landing URLs like `/docs/<libraryID>` are rejected.
+- `*.volcengine.com/docs/<library>/<document>` — Volc Engine public doc → full markdown in text mode; structured detail (incl. `markdown`) in `--json`. Both numeric-id URLs (`/docs/12345/678901`) and slug URLs (`/docs/<LibraryCode>/<DocumentCode>`, incl. the `/docs/<LibraryCode>/doc/<DocumentCode>` canonical form) are supported; product landing URLs like `/docs/<libraryID>` are rejected.
 - Other allowlisted ByteDance internal HTTP(S) URLs — plain GET fallback with bytedcli-managed auth
 
 Examples:
@@ -76,8 +82,9 @@ bytedcli insearch get https://cloud.bytedance.net/docs/product/demo-product
 # Fetch ByteTech article by URL
 bytedcli insearch get https://bytetech.info/articles/12345
 
-# Fetch Volc Engine public doc as markdown
+# Fetch Volc Engine public doc as markdown (numeric-id or slug URL)
 bytedcli insearch get https://www.volcengine.com/docs/12345/678901
+bytedcli insearch get https://docs.volcengine.com/docs/sample-product/sample-doc?lang=zh
 
 # Fetch file from Codebase repository
 bytedcli insearch get https://code.byted.org/example/demo-project/tree/main/path/to/file.yaml
@@ -155,3 +162,9 @@ Returns a table showing each service's auth state (ok / expired / not_configured
 bytedcli insearch status
 bytedcli --json insearch status
 ```
+
+## Feishu error diagnostics
+
+When a Feishu operation fails with `INSEARCH_LARK_CLI_ERROR`, follow the error's recovery hint. JSON errors may also contain `error.details.lark_cli_error`, with validated upstream `code` (safe integer), `type` and `subtype` (up to 64 characters each), and `log_id` (up to 128 characters). Identifier fields accept ASCII letters, digits, underscores and hyphens; invalid fields are omitted. Use the log ID to correlate the failure when it is present. `request_id` and other upstream fields are not included in these diagnostics.
+
+`error.details.lark_cli_output` is a redacted preview capped at 1000 characters. An input longer than 65536 UTF-16 code units is withheld as `[REDACTED]` before preview processing; the validated diagnostic fields are extracted independently. Deeply nested or ambiguous escaped/control-character content is also withheld conservatively, so benign text such as a Windows path with literal short escapes may be hidden. The preview can be truncated or withheld and should not be treated as a raw response or a guaranteed JSON document. A short JSON envelope retains its structure after sensitive values are redacted. The outer error code, recovery flow, CLI exit status and MCP error envelope remain the same.

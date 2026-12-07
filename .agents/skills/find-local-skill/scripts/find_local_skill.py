@@ -60,7 +60,15 @@ def is_enabled(name: str, path: Path, rules: list[dict]) -> bool:
             matches = isinstance(rule["name"], str) and rule["name"].casefold() == name.casefold()
         else:
             selector = rule.get("path")
-            matches = isinstance(selector, str) and Path(selector).expanduser().resolve() == path
+            matches = False
+            if isinstance(selector, str):
+                selected = Path(selector).expanduser().resolve()
+                # Old checkout paths may still appear in per-user exclusions.
+                repo = path.parents[3]
+                matches = selected == path or any(
+                    selected == repo / host / "skills" / path.parent.name / "SKILL.md"
+                    for host in (".claude", ".codex")
+                )
         if matches and isinstance(rule.get("enabled"), bool):
             enabled = rule["enabled"]
     return enabled
@@ -123,11 +131,18 @@ def main() -> int:
     search = parser.add_mutually_exclusive_group(required=True)
     search.add_argument("--name", help="Exact name explicitly requested by the user")
     search.add_argument("--keywords", nargs="+", help="Distinctive words from the requested task")
-    parser.add_argument("--config", type=Path, default=Path.home() / ".agents" / "find-local-skill.json")
+    parser.add_argument("--config", type=Path, help="Override the user settings file")
     parser.add_argument("--limit", type=int, choices=range(1, 11), default=5, metavar="1-10")
     args = parser.parse_args()
     try:
-        root, excluded = read_settings(args.config)
+        settings = args.config or Path.home() / ".agents" / "find-local-skill.json"
+        if args.config is not None or settings.exists():
+            root, excluded = read_settings(settings)
+        else:
+            root = Path(__file__).resolve().parents[2]
+            if root.name != "skills" or root.parent.name != ".agents" or not (root.parent.parent / ".git").exists():
+                raise ValueError(f"Configure the local skill repository in {settings}")
+            excluded = set()
         rules = read_codex_rules(Path.cwd())
         results = find_skills(root, excluded, rules, args)
     except (OSError, ValueError) as error:

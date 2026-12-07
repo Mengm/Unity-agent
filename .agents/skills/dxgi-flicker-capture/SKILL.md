@@ -17,15 +17,17 @@ Use the bundled scripts instead of looking in old chat artifact directories. The
 
 ## Recording
 
-Scripts live beside `SKILL.md`. Locate that directory by name under the usual skill roots; no install location or interpreter version is fixed here.
+Set `$SkillDir` to the directory of the loaded `SKILL.md`. Use the fallback search only if its location is unavailable.
 
 ```powershell
 $skill = @(
+    if ($SkillDir) { $SkillDir }
     (Join-Path $env:USERPROFILE '.agents\skills\dxgi-flicker-capture'),
     (Join-Path $PWD '.agents\skills\dxgi-flicker-capture'),
     (Join-Path $env:USERPROFILE '.codex\skills\dxgi-flicker-capture'),
     (Join-Path $PWD '.codex\skills\dxgi-flicker-capture')
-) | Where-Object { Test-Path -LiteralPath (Join-Path $_ 'SKILL.md') } | Select-Object -First 1
+) | Where-Object { Test-Path -LiteralPath (Join-Path $_ 'scripts/resolve-python.ps1') } | Select-Object -First 1
+if (-not $skill) { throw 'Set SkillDir to the directory of the loaded SKILL.md' }
 
 $py = & "$skill\scripts\resolve-python.ps1"   # add -Bootstrap on a machine without PyAV
 & $py "$skill\scripts\check-environment.py"

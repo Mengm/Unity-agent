@@ -15,6 +15,7 @@ import sys
 import os
 import json
 import argparse
+from datetime import datetime, timedelta, timezone
 from collections import defaultdict
 
 # ============================================================
@@ -416,8 +417,17 @@ def extract_snap_data(filepath):
     except:
         d['version'] = 0
     try:
-        d['record_date'] = snap.read_entry_raw("Metadata_RecordDate", 0).decode('utf-8', errors='replace')
-    except:
+        record_date_raw = snap.read_entry_raw("Metadata_RecordDate", 0)
+        if len(record_date_raw) != 8:
+            raise ValueError(f"unexpected Metadata_RecordDate size: {len(record_date_raw)}")
+        ticks = struct.unpack('<q', record_date_raw)[0]
+        seconds, subsecond_ticks = divmod(ticks, 10_000_000)
+        record_date = datetime(1, 1, 1, tzinfo=timezone.utc) + timedelta(
+            seconds=seconds,
+            microseconds=subsecond_ticks // 10,
+        )
+        d['record_date'] = record_date.isoformat(timespec='seconds').replace('+00:00', 'Z')
+    except (OverflowError, struct.error, ValueError):
         d['record_date'] = ''
 
     # Scenes
@@ -506,8 +516,9 @@ def generate_individual_md(data):
     a(f"- Record date: {data.get('record_date', 'N/A')}")
     a(f"- Scenes: {data['scene_str']}")
     a(f"- Native objects: {len(data['objects'])}")
-    a(f"- Native total: {fmt_size(data['total_native'])}")
+    a(f"- Native object runtime estimates: {fmt_size(data['total_native'])}")
     a(f"- GFX VRAM: {fmt_size(data['gfx_total'])} ({data['gfx_count']} refs)")
+    a("- Size note: NativeObjects_Size is a runtime estimate and can include GFX impact; do not add these two totals.")
     a("")
 
     # Category breakdown

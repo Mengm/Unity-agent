@@ -50,14 +50,15 @@ Store `orchestrator-state.json` beside the `issues` directory. Persist:
 - immutable base commit and current integration head;
 - attempts, thread ID, start commit, result commit, last error, and failure kind per ticket.
 
-Write state atomically. Persist a new thread ID immediately after `thread.started`, before waiting for the turn to complete.
+Write state atomically. Persist a new thread ID immediately after CLI `thread.started` or app `create_thread` returns it, before waiting for the turn to complete. The active driver is the sole state writer. Session driver/version and takeover details are defined in [session-coordinator.md](session-coordinator.md); do not pass session state to the CLI.
 
 ## Shared workspace
 
 Use one working directory for the entire Feature:
 
-- `--work-dir`: adopt the specified clean Git working-tree root and its current branch. Create no worktree and perform no checkout.
-- automatic mode: create or recover one Feature-level worktree on `codex/<feature>`, based on `--base`.
+- CLI `--work-dir`: adopt the specified clean Git working-tree root and its current branch. Create no worktree and perform no checkout.
+- CLI automatic mode: create or recover one Feature-level worktree on `codex/<feature>`, based on `--base`.
+- Session mode: use the selected project's shared checkout; see [session-coordinator.md](session-coordinator.md) for setup and explicit worktree requests.
 
 Run every Ticket in that directory. Give each Ticket a separate Codex thread and require one or more commits that advance the integration head:
 
@@ -70,6 +71,8 @@ base commit
 
 For a new Ticket, require the directory to be clean and at the recorded integration head. For a retry, preserve partial edits and commits so the recorded thread can continue.
 
+Session mode may preserve an unrelated dirty baseline only when the user has authorized it. Record exact paths and their original status/content identity before dispatch, then verify they remain unchanged and outside each ticket commit. A broad directory exclusion is not proof that its contents stayed unchanged. New residue or changes to baseline files fail the completion gate. Existing legacy baselines should be inspected and made precise before the next dispatch. The CLI still requires a clean workspace; this session-mode exception does not change its implementation.
+
 If an interrupted worker is on another branch whose HEAD still descends from its recorded start commit, resume that same thread in place. Do not reconcile the branch until the worker returns a valid completed result and the working directory is clean.
 
 ## Completion gate
@@ -78,12 +81,12 @@ Accept a worker's `completed` result only when:
 
 - the structured worker result is valid;
 - the worker reviewed every acceptance criterion and reported validation commands/results or an explicit not-run reason;
-- the shared working directory has no tracked or untracked changes; and
+- the shared working directory has no tracked or untracked changes beyond an unchanged, explicitly authorized session-mode baseline; and
 - `HEAD` differs from and descends from the ticket's start commit.
 
 When a completed worker changed branches, fast-forward the configured scheduler branch to the worker HEAD and switch back only when the scheduler branch is still at the Ticket start (or already at the worker HEAD). Refuse reconciliation if the scheduler branch moved independently.
 
-When the tracker is inside the selected working directory, ignore its scheduler-owned untracked files for cleanliness but reject any worker commit that includes them.
+Keep tracker/state/evidence outside the repository according to the external artifact policy. A repository-contained tracker is a preflight failure, not a cleanliness exclusion.
 
 Otherwise mark the ticket failed and pause the queue.
 

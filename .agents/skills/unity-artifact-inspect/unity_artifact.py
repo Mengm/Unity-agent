@@ -24,6 +24,7 @@ from __future__ import annotations
 import argparse
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -234,18 +235,23 @@ def find_bin2text(proj: Path, override: str | None) -> str | None:
         return override
     if os.environ.get("UNITY_BINARY2TEXT"):
         return os.environ["UNITY_BINARY2TEXT"]
-    import glob
-    drive = str(proj)[:2]
-    pats = [
-        r"C:/Program Files/Unity/Hub/Editor/*/Editor/Data/Tools/binary2text.exe",
-        r"D:/Program Files/Unity/Hub/Editor/*/Editor/Data/Tools/binary2text.exe",
-        f"{drive}/Unity/Hub/Editor/*/Editor/Data/Tools/binary2text.exe",
-    ]
-    for pat in pats:
-        for hit in glob.glob(pat):
-            return hit
-    fb = "F:/jnunity-2022-310/artifacts/Binary2Text/release_Win64_VS2019/binary2text.exe"
-    return fb if os.path.isfile(fb) else None
+    source = os.environ.get("UNITY_SOURCE_ROOT")
+    if source:
+        tool = Path(source) / "artifacts/Binary2Text/release_Win64_VS2019/binary2text.exe"
+        if tool.is_file():
+            return str(tool)
+    tool = shutil.which("binary2text.exe")
+    if tool:
+        return tool
+    roots = [Path(os.environ[key]) for key in ("ProgramW6432", "ProgramFiles") if os.environ.get(key)]
+    drive = Path(proj.resolve().anchor)
+    roots.extend((drive / "Program Files", drive))
+    for root in dict.fromkeys(roots):
+        editors = root / "Unity/Hub/Editor"
+        for hit in sorted(editors.glob("*/Editor/Data/Tools/binary2text.exe"), reverse=True):
+            if hit.is_file():
+                return str(hit)
+    return None
 
 
 def inspect(proj: Path, inp: str, bin2text: str | None) -> list[Path]:

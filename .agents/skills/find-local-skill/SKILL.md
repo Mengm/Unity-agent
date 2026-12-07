@@ -7,7 +7,7 @@ description: Find and use a reusable skill from the local Unity-agent checkout. 
 
 Use the current project's applicable skill first unless the user explicitly names a different one. Use this finder to look up the shared local skills when an available skill does not clearly fit.
 
-The finder reads the repository location from the user's local `.agents/find-local-skill.json`. It reads the Git checkout's `.agents/skills` directly and reports paths to the matching `SKILL.md` files. It requires Python 3.11 or later with PyYAML. Resolve the helper relative to this `SKILL.md` and run it from the original task working directory.
+The finder uses `--config` or the user’s `~/.agents/find-local-skill.json` when configured. Without a settings file it locates the checkout from the resolved script path, including through directory junctions. It reads the Git checkout's `.agents/skills` directly and reports paths to the matching `SKILL.md` files. It requires Python 3.11 or later with PyYAML. Resolve the helper relative to this `SKILL.md` and run it from the original task working directory.
 
 ```powershell
 python -X utf8 '<skill-dir>/scripts/find_local_skill.py' --name 'download-install-apk'
@@ -22,11 +22,11 @@ For a lookup request, report the matching skills and paths. To use a match, read
 
 Expose this skill in the user's `.agents/skills/find-local-skill` directory so Codex finds it from other projects. A directory junction to the checkout works on Windows.
 
-Create `.agents/find-local-skill.json` under the user's home directory. Set `repository` to the absolute path of the local `Unity-agent` checkout. For example:
+For a standalone copy or custom exclusions, create `.agents/find-local-skill.json` under the user's home directory. Set `repository` to the absolute path of the local `Unity-agent` checkout. For example:
 
 ```json
 {
-  "repository": "F:/Agents/Unity-agent",
+  "repository": "<absolute-path-to-checkout>",
   "excluded_names": []
 }
 ```

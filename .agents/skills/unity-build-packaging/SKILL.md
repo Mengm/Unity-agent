@@ -54,9 +54,10 @@ Jenkins workspace 常见路径：
 5. 下载后只解出需要的日志：
 
 ```powershell
-$out = "E:\Downloads\build87-log"
+# $zip 为实际下载的 ZIP 路径，$buildId 为本次构建号。
+$out = Join-Path (Split-Path -Parent (Resolve-Path -LiteralPath $zip).Path) "build$buildId-log"
 New-Item -ItemType Directory -Force -Path $out | Out-Null
-tar -xf "E:\Downloads\87.zip" -C $out "87/BuildPlayer.log"
+tar -xf $zip -C $out "$buildId/BuildPlayer.log"
 ```
 
 如果命令行直连 Jenkins 返回 `403`，说明需要 Chrome 登录态；继续使用浏览器下载。
@@ -65,8 +66,10 @@ tar -xf "E:\Downloads\87.zip" -C $out "87/BuildPlayer.log"
 
 优先使用 bundled script：
 
+将 `$SkillDir` 设为本 `SKILL.md` 所在目录的绝对路径。
+
 ```powershell
-python ".Codex\skills\unity-build-packaging\scripts\analyze_buildplayer_log.py" "E:\Downloads\build87-log\87\BuildPlayer.log"
+python "$SkillDir\scripts\analyze_buildplayer_log.py" (Join-Path $out "$buildId/BuildPlayer.log")
 ```
 
 分析顺序：

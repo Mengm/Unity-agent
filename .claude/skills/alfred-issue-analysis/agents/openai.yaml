@@ -1,4 +1,0 @@
-interface:
-  display_name: "Alfred 问题分析"
-  short_description: "查询 Alfred 构建状态、下载日志与产物并定位失败原因"
-  default_prompt: "使用 $alfred-issue-analysis 查询 Alfred 构建并分析失败原因。"

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Unity Bugfix 小队"
+  short_description: "复现 Unity 功能与渲染故障，核实根因并验证最小修复"
+  default_prompt: "用 $unity-bugfix-squad 复现并定位这个 Unity Bug，给出证据和最小修复方案。"

@@ -15,26 +15,24 @@ description: 解析 Silk Streaming 导出的二进制场景数据（layer_block_
 
 ## 脚本位置
 
-`F:\Perforce\Project-T3-baiyuan\.Codex\skills\silk-streaming-inspect\parser.py`
-
-通过 Bash 调用：
+将 `SKILL_DIR` 设为本 `SKILL.md` 所在目录的绝对路径。
 
 ```bash
-python "F:/Perforce/Project-T3-baiyuan/.Codex/skills/silk-streaming-inspect/parser.py" <subcommand> [args...]
+python "$SKILL_DIR/parser.py" <subcommand> [args...]
 ```
 
 ## 子命令
 
 ### 1. `list-layers <scene>` — 列出场景所有动态图层
 
-输出每个图层的 layerId、name、layer_block 中的空间索引节点数。
+输出每个图层的索引、layerId 和名称。
 
 ```bash
-python parser.py list-layers TaijiBase_ConstructedArmor_Objective_01a
+python "$SKILL_DIR/parser.py" list-layers TaijiBase_ConstructedArmor_Objective_01a
 ```
 
 `<scene>` 可以是：
-- 场景名（自动拼接到 `client/Assets/ResTemp/Scene/PCGLevel/Lithos/`）
+- 场景名。在子命令前传 `--project-root <T3 工作区或 Unity 工程>`，或设置 `T3_PROJECT_ROOT`。未指定时从当前目录向上查找 `[client/]Assets/ResTemp/Scene/PCGLevel/Lithos/`。
 - streaming.prefab 完整路径
 - 包含 `ReleaseData/` 的目录路径
 
@@ -42,52 +40,38 @@ python parser.py list-layers TaijiBase_ConstructedArmor_Objective_01a
 
 `<layer>` 接受 layerId（整数，含负数）或 layer 名称。输出包括：
 - 每个 asset 的 block 文件、位置、AssetType（ECS/HIMR/Collision/VirtualGeometry...）、SceneObjectLevel、LoadDistance、CustomLoadControlData（CLCD）
-- 该图层关联的所有 prefab 名（按 block 分组）
 
 ```bash
-python parser.py query-layer TaijiBase_ConstructedArmor_Objective_01a BossFight02
-python parser.py query-layer TaijiBase_ConstructedArmor_Objective_01a -1603526523
+python "$SKILL_DIR/parser.py" query-layer TaijiBase_ConstructedArmor_Objective_01a BossFight02
+python "$SKILL_DIR/parser.py" query-layer TaijiBase_ConstructedArmor_Objective_01a -1603526523
 ```
 
 **关键字段含义：**
 - `AssetType`: `2=ECS`, `3=HIMR`, `4=Collision`, `5=VirtualGeometry`
 - `CLCD=1` 表示该 asset 由 VirtualGeometry 替代，开启 VG 时会被 CalcDistanceJob 过滤掉
 
-### 3. `query-block <block_file> [--scene <scene>]` — 查询某个 block 文件内容
+### 3. `inspect <info> <block> [--full]` — 检查配对的索引和数据文件
 
-- 对 `layer_block_*.bin`：列出空间索引节点（中心、尺寸、bitmask、数据偏移/长度）
-- 对 `block_XX_YY.bin`：列出文件中检测到的 CustomLayerId 分布、所有 prefab 名
-
-```bash
-python parser.py query-block "f:/.../BlockV2~/block_07_08.bin"
-python parser.py query-block block_07_08.bin --scene TaijiBase_ConstructedArmor_Objective_01a
-```
-
-### 4. `search-asset <scene> <prefab>` — 按 prefab 名搜索所在图层
-
-输出该 prefab 名在哪些 block 中被引用（offset），并列出每个 block 中各图层的 asset header 数量、与 prefab 名引用位置的最小距离，供人工判断归属：
-
-- **距离很近（< 5KB）** → 该 prefab 大概率属于该图层
-- **距离很远（> 30KB）** → 该 prefab 大概率不属于该图层
+将 `BLOCK_DIR` 设为目标场景的 `ReleaseData/Silk/BlockV2~` 目录。背景数据使用以下配对。分区数据需按 chunk 对应关系选择 `layer_block_*.bin` 和 `block_*.bin`，可用 `--chunk` 限定索引。
 
 ```bash
-python parser.py search-asset TaijiBase_ConstructedArmor_Objective_01a Building_Lithos_Print_Floor_07a
+python "$SKILL_DIR/parser.py" inspect "$BLOCK_DIR/background_info.bin" "$BLOCK_DIR/background.bin" --full
 ```
 
-要严格确认归属，对比 `query-layer` 输出中的 prefab 名列表。
+当前脚本按图层和二进制头查询，不提供按 prefab 名反查的子命令。确认具体 prefab 归属时还需核对导出清单或源场景。
 
 ## 典型排查流程
 
 **用户："某动态图层调用 SetEnabledCustomLayerIds 后没加载出来 prefab X"**
 
-1. `list-layers <scene>` 确认场景有该动态图层、记下 layerId、确认 spatial nodes > 0（否则导出阶段就有问题）
-2. `search-asset <scene> X` 确认 prefab 在 BlockV2 数据里、所属图层正确
+1. `list-layers <scene>` 核实名称和 layerId。
+2. 核对源场景或导出清单中 prefab 与该图层的关联。
 3. `query-layer <scene> <layerName>` 检查 asset 字段：
    - 如果只有 `AssetType=Collision` 加载出来 → 看 ECS/HIMR 行的 `CLCD`
      - `CLCD=1` 且开启 VG → 等待 VirtualGeometry 类型 asset，但本图层可能没导出 VG → 导出问题或运行时关闭 VG
      - `CLCD=0` → 应正常加载，检查 LoadDistance 与玩家距离
    - 检查 `SceneObjectLevel` 是否在 `s_EnabledSceneObjectLevel` 中（默认 Level1/2/3 都启用）
-4. 仍排查不出 → `query-block layer_block_00_00.bin --scene <scene>` 看 bitmask 是否覆盖该图层（bit 索引对应 `AvailableCustomLayerIds` 的 index）
+4. 使用 `inspect` 检查对应 chunk 的资产头和图层汇总。
 
 ## 数据结构参考
 
@@ -136,6 +120,4 @@ return bFilterVG
 ## 限制与注意
 
 - 解析基于本仓库当前的 ZeroFormatter 二进制布局逆向得到，若 Silk 版本升级、字段顺序调整需重新校验。
-- prefab 名提取使用正则 `(Building|Prop|FX|VFX|Env|Anim|Char|NPC)_*`，命名前缀不在此列的资产可能漏报。
-- `search-asset` 的图层归属推断基于 ±5KB 邻近 CustomLayerId 字节的命中，存在误判可能；以 `query-layer` 的精确字段值为准。
 - 非 Windows 平台需注意路径分隔符；脚本内部已统一使用 forward slash。

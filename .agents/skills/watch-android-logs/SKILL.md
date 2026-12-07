@@ -9,7 +9,7 @@ description: Start or restart an Android app on a connected phone and record liv
 
 Use `scripts/watch-android-process-logcat.ps1` for deterministic Android log capture. It:
 
-- resolves `adb` from PATH or common Android SDK paths
+- resolves `adb` from PATH, `ANDROID_HOME`, `ANDROID_SDK_ROOT` or the current user’s Android SDK
 - optionally resolves package name and launch Activity from an APK with `aapt`
 - optionally clears logcat and starts/restarts the app
 - polls the app's current process IDs and filters logcat by PID
@@ -29,7 +29,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "<skill-dir>\scripts\watch-a
 Start from an APK path by parsing package and launch Activity:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File "<skill-dir>\scripts\watch-android-process-logcat.ps1" -ApkPath "E:\Downloads\app.apk" -Clear -Start
+powershell -NoProfile -ExecutionPolicy Bypass -File "<skill-dir>\scripts\watch-android-process-logcat.ps1" -ApkPath "<apk-path>" -Clear -Start
 ```
 
 Follow an already-running package without showing old buffered logs:

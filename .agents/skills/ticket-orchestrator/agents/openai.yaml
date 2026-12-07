@@ -1,4 +1,4 @@
 interface:
   display_name: "Ticket Orchestrator"
-  short_description: "Run external Matt tickets serially"
-  default_prompt: "Use $ticket-orchestrator to run the ready external tickets serially in one shared workspace."
+  short_description: "Coordinate serial tickets through sessions or CLI"
+  default_prompt: "Use $ticket-orchestrator with this session as coordinator to create one ticket session at a time using this session's model and reasoning effort, and advance the external queue in the shared project workspace."

@@ -6,18 +6,18 @@
 
 ```bash
 # 推荐方式：先全局安装，后续直接调用 bytedcli
-NPM_CONFIG_REGISTRY=http://bnpm.byted.org npm install -g @bytedance-dev/bytedcli@latest
+NPM_CONFIG_REGISTRY=https://bnpm.byted.org npm install -g @bytedance-dev/bytedcli@latest
 bytedcli --help
 bytedcli <command> [options]
 ```
 
 ```bash
 # Fallback：仅在无法全局安装时使用 npx 临时执行
-NPM_CONFIG_REGISTRY=http://bnpm.byted.org npx -y @bytedance-dev/bytedcli@latest <command> [options]
+NPM_CONFIG_REGISTRY=https://bnpm.byted.org npx -y @bytedance-dev/bytedcli@latest <command> [options]
 ```
 
 - 默认使用全局安装的 `bytedcli ...`，不要把 `npx -y @bytedance-dev/bytedcli@latest` 写进自动化或日常调用。
-- 仅当目标环境完全无法 `npm install -g`（如临时容器、无写权限的 CI）时，才把示例里的 `bytedcli` 替换为 `NPM_CONFIG_REGISTRY=http://bnpm.byted.org npx -y @bytedance-dev/bytedcli@latest`。
+- 仅当目标环境完全无法 `npm install -g`（如临时容器、无写权限的 CI）时，才把示例里的 `bytedcli` 替换为 `NPM_CONFIG_REGISTRY=https://bnpm.byted.org npx -y @bytedance-dev/bytedcli@latest`。
 
 ## 站点切换
 
@@ -56,9 +56,29 @@ bytedcli --json <command> [options]
 
 注意：`--json` 是全局参数，必须放在 `<command>` 前面，例如 `--json auth status`，不能写成 `auth status --json`。
 
+Use `--jq <expr>` to filter the JSON output. The expression applies to the full envelope `{status, data, error, context}`:
+
+```bash
+bytedcli --jq '.data' <command> [options]
+bytedcli --jq '.error.code' <command> [options]
+```
+
+Note: `--jq` is also a global option. Put it before `<command>`. It turns on `--json` automatically. It also requires the `jq` binary on your machine.
+
+`--jq` filters only the JSON envelope that bytedcli writes. The native `feishu` commands are filtered. Commands that relay the output of an external CLI (`oncall`, `devflow`, `db`) are not.
+
+`lark` is a proxy to lark-cli, so it rejects the global `--jq` with error code `LARK_JQ_UNSUPPORTED`. Use lark-cli's own `--jq` after the subcommand instead, and add `--json`:
+
+```bash
+bytedcli --json lark im chat-search --jq '.data'
+```
+
+Add `--json` because bytedcli otherwise sends `--format pretty` to lark-cli, and lark-cli rejects `--jq` together with `--format pretty`.
+
 ## 常用全局参数
 
 - `-j, --json`
+- `--jq <expr>`
 - `-d, --debug`
 - `--site <site>`
 - `--socks5-proxy <url>`

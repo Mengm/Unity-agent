@@ -1,33 +1,35 @@
 ---
 name: bytedance-slardar
-description: "Use bytedcli for Slardar tooling across Web, App, OS, PC / Media SDK, and Perfsee Lab. Trigger when tasks mention Slardar alarm pages, Web/Hybrid Query Assistant, Web dashboard or kanban pages, JS error triage, PC detail dashboards, PC native-crash issue pages, logQuery_v2 pages, Media SDK reporter logs, Perfsee project/lab/snapshot/report URLs, Slardar App issue links, app crash/anr/native/app/start trend metrics, native stack logs, retrace, Android .so BuildID/crash_lib_uuid/native symbol URL, Slardar App log file search/download/decrypt (#/track/logSearch), Slardar OS issue links, /node/os_detail pages, system ANR/native stacks, or symbolizing Slardar App/OS native stack frames."
+description: "Use bytedcli Slardar Web/App/OS/PC/Media SDK and Perfsee for alarm pages, Web/Hybrid Query Assistant, dashboards/kanban, JS errors, PC detail/native-crash/logQuery_v2, reporter logs, Perfsee project/lab/snapshot/report/bundle URLs, bundle artifact metadata/download, entrypoint/version/branch/SCM queries and build-output size analysis, App/OS issue links, crash/ANR/native/app/start trends, stack logs/retrace/symbolization, Android .so BuildID/crash_lib_uuid/symbol URLs, App log search/download/decrypt (#/track/logSearch), /node/os_detail and system ANR/native stacks."
 ---
 
 # bytedcli Slardar
 
 ## 如何调用 bytedcli
 
+在 Unity-agent 目录联接环境下，以下命令统一加全局参数 `--no-auto-upgrade`，避免升级同步替换联接。调用新版功能前先用对应子命令的 `--help` 核对本机支持的参数。
+
 推荐：先全局安装一次，后续所有命令直接调用 `bytedcli`。
 
 ```bash
 # 推荐方式：先全局安装，后续直接调用 bytedcli
-NPM_CONFIG_REGISTRY=http://bnpm.byted.org npm install -g @bytedance-dev/bytedcli@latest
+NPM_CONFIG_REGISTRY=https://bnpm.byted.org npm install -g @bytedance-dev/bytedcli@latest
 bytedcli <command> [options]
 ```
 
 ```bash
 # Fallback：仅在无法全局安装时使用 npx 临时执行
-NPM_CONFIG_REGISTRY=http://bnpm.byted.org npx -y @bytedance-dev/bytedcli@latest <command> [options]
+NPM_CONFIG_REGISTRY=https://bnpm.byted.org npx -y @bytedance-dev/bytedcli@latest <command> [options]
 ```
 
 ## When to use
 
-- Slardar Web / Hybrid 查询、Dashboard / Kanban、Workflow Studio、Data Explore、Flex 元数据、告警规则、告警历史、JS error issue、SOP 与 Investigation。
+- Slardar Web / Hybrid 查询、Dashboard / Kanban、Workflow Studio、Data Explore、Flex 元数据、告警规则、告警历史、JS error issue。
 - Slardar App issue URL、异常趋势、事件日志、Slardar retrace、native 栈符号化、native symbol URL。
 - Slardar App 日志文件检索（`#/track/logSearch/logs`）：按设备 ID 列出、筛选、下载日志文件；本地加密 ALog zip 解密。
 - Slardar OS issue URL、事件 summary、main thread stack、APK embedded native stack 符号化。
 - Slardar PC 大盘、native-crash issue 列表/事件/结构化堆栈，以及按 UID 或 DID 查询 PC / Media SDK reporter 日志。
-- Slardar PC ALog 文件检索：`slardar pc alogfile list --aid <aid> --did <did> --date YYYY-MM-DD` 返回文件时间戳、类型和鉴权下载链接；完整参数见 `references/slardar.md`。
+- Slardar PC ALog 文件检索：`slardar pc alogfile list --aid <aid> --did <did> --date YYYY-MM-DD` 返回文件时间戳、类型和鉴权下载链接，默认查询 `feedback`、`upload`、`IM`；`--scene ""` 显式传入空 scene，`--scene <scene>` 只查询指定场景；完整参数见 `references/slardar.md`。
 - Perfsee Lab 项目配置、Settings Pages/Environment/权限/选项、Snapshot 列表/详情、Report 列表/详情、Report artifact 下载，或从 Perfsee URL 解析 project/snapshot/report 参数。
 - 用户只贴 Slardar URL 时，先按 URL path 区分 `web`、`app`、`os`、`pc`、`perfsee` 子命令。
 
@@ -52,7 +54,7 @@ NPM_CONFIG_REGISTRY=http://bnpm.byted.org npx -y @bytedance-dev/bytedcli@latest 
 - PC log URL containing `/node/pc_detail/logQuery_v2`: use `bytedcli --json slardar pc log list --url "<url>"`. The URL may already contain a selector as `search_type=user_id|device_id` plus `search_key`. PC commands use direct structured APIs and do not depend on Slardar Assistant.
 - Any Slardar Web URL (`*.bytedance.net`, `*.byteintl.net`, `*.tiktok-row.net`): use `bytedcli --json slardar web analyze-url --url "<url>"` to parse the URL into structured fields and a recommended follow-up command without making a network request. Use this first when the URL is unknown or ambiguous.
 - Call Slardar Web Agent (Slardar CAT): use `slardar web chat send|get|download-artifact|cancel|list|check-auth` to invoke Slardar CAT Agent for open-ended analysis, diagnostics, complex task orchestration, artifact downloads, and multi-turn collaboration. CAT Agent can query metrics, logs, dashboards, alarms, and more through a single conversational interface. Load `references/slardar-cat.md` for the full workflow.
-- Web alarm URL (`/node/web/alarm`): use `bytedcli --json slardar web analyze-alarm-url --url "<url>"`, then fetch alarm history and optionally start an investigation.
+- Web alarm URL (`/node/web/alarm`): use `bytedcli --json slardar web analyze-alarm-url --url "<url>"`, then fetch alarm history.
 - Web dashboard URL containing `/node/web/kanban/detail/`: use `bytedcli --json slardar web dashboard get --url "<url>"` to inspect one dashboard, or `slardar web dashboard list|get|create|update-name|like|unlike|item add|update|delete|migrate|migrate-hybrid-v3` for dashboard management. Prefer `--url` for existing dashboards so the CLI can parse `dashboard_id / bid / env / site_type / region / lang` from the page URL.
 - Web JS error tasks: use `slardar web js-error-list`, `slardar web js-error-issue-detail`, or `slardar web js-error-issue-stack`. For Hybrid / Lynx pages (Slardar URL `site_type=hybrid&container_type=lynx`), pass `--site-type hybrid --container-type lynx` together with the URL's `--region` / `--subregion` so Slardar can narrow the JS error list to that container. When the URL carries `filter_id=<hex>`, pass `--filter-id <hex>` to replicate the saved filter the user sees in the browser; use `slardar web js-error-filter-get` first if you want to inspect or capture the resolved `filter_conditions` for reuse.
 - Web Workflow Studio tasks: use `slardar web workflow list|get`, `slardar web workflow trigger list`, or `slardar web workflow tool list`.
@@ -64,25 +66,7 @@ NPM_CONFIG_REGISTRY=http://bnpm.byted.org npx -y @bytedance-dev/bytedcli@latest 
 - Web event key deletion: use `slardar web event key delete --event-name <event-name> --key-name <key-name> [--key-type category|metric|extra]` to remove one or more keys from an existing event. Use it before `event apply` when you need to remove a legacy key entry and re-apply the desired design shape.
 - Perfsee URL containing `/perfsee/projects/<projectId>/lab`: use `slardar perfsee project config --url "<url>"`, `snapshot list --url "<url>"`, or `report list --url "<url>" --snapshot-id <snapshot-id>`. Perfsee report URL containing `/lab/reports/<reportId>` can be used directly with `slardar perfsee report get --url "<url>"` or `report download --url "<url>"`.
 - Perfsee Settings URL containing `/perfsee/projects/<projectId>/settings/<name>`: use `slardar perfsee permission get`, `setting get`, `page list|get|create|update|delete`, or `environment list|get|create|update|delete` with `--url "<url>"`.
-
-## Investigation policy
-
-If the user intent matches any of these keywords: `排查`, `排障`, `探索`, `分析`, prefer triggering a Slardar Investigation for Web alarm tasks via `slardar web start-investigation`.
-
-Recommended ways to obtain `history_id`:
-
-1. If the user provides a Slardar alarm page URL, run `slardar web analyze-alarm-url` to extract `rule_id / bid / site_type / time window`, then run `slardar web alarm-history` and choose a suitable `history_id`.
-2. If the user provides `origin + bid + rule_id + start_time + end_time (+ env)`, directly run `slardar web alarm-history`.
-3. If neither path has enough data, ask for `history_id`, the alarm page URL, or the rule/time window.
-
-Then run:
-
-```bash
-bytedcli slardar web start-investigation --history-id <history_id> --origin <slardar-origin>
-bytedcli slardar web get-investigation --investigation-id <investigation_id> --origin <slardar-origin>
-```
-
-After `get-investigation`, read `status`. If it is `ongoing`, tell the user it is still running. If `sop_data` is present, parse it and check `is_default`: official SOPs can be mentioned without custom SOP links; custom SOPs can include the SOP link.
+- Perfsee bundle analysis: use `artifact get|download|list|search`, `entrypoint list`, `branch list`, `scm list`, and `version list|get` with the same `--url`/`--project-id` and auth options as other Perfsee commands. A `/perfsee/projects/<projectId>/bundle/<artifactId>` URL supplies the artifact id and `baseline` selector for `artifact get|download`, `artifact list`, `artifact search`, and `entrypoint list`. Default `artifact list` (`--view entrypoints`) queries analyzed entrypoint history; pass `--view artifacts` to query the `Artifact` table across all analysis statuses (`Pending`, `Running`, `Passed`, `Failed`, including uploads without entrypoints) by `--hash`, `--branch`, `--name` (`--exact` for exact match instead of prefix match), `--scm`, `--bid`, `--release`, `--env`, `--version`, `--goofy`, or cursor `--page-token`. Note: `--view artifacts` does not support `--from`/`--to`/`--baseline`, and `status === "Passed"` only means analysis finished (not business bundle-gate approval). Use `artifact list --fields names` to enumerate configured artifacts, `entrypoint list --fields names` for entrypoint names, and `artifact search --file` for a Lighthouse script basename (for example `main.29537b4d.js`), not the full asset path. `artifact download` defaults to current and baseline and replaces the optimizer's curl-based `contentLink`/`sourceContextLink` fetches.
 
 ## Quick start
 
@@ -117,8 +101,6 @@ bytedcli slardar web event apply --bid demo_bid --site-type hybrid --region cn -
 bytedcli slardar web event apply --bid demo_bid --site-type hybrid --region cn --lang zh --design-json '{"events":[{"event_name":"sample_event","description":"sample description","owners":["demo-owner"],"keys":[{"key_name":"sample_metric","key_type":"metric","description":"sample metric"}]}]}' --dry-run
 bytedcli slardar web event apply --bid demo_bid --site-type hybrid --region cn --lang zh --design-file ./sample-event-design.json --update-existing-event
 bytedcli slardar web event key delete --bid demo_bid --site-type hybrid --region cn --lang zh --event-name sample_event --key-name status_code --key-type metric
-bytedcli slardar web start-investigation --history-id <history_id> --origin <slardar-origin>
-bytedcli slardar web get-investigation --investigation-id <investigation_id> --origin <slardar-origin>
 bytedcli slardar web workflow list --bid <bid> --env <env> --filter-name <workflow-name>
 bytedcli slardar web workflow get --bid <bid> --env <env> --flow-id <flow-id>
 bytedcli slardar web workflow trigger list --bid <bid> --env <env> --workflow-name <workflow-name>
@@ -190,6 +172,18 @@ bytedcli --site cn auth login --session
 bytedcli slardar perfsee auth login --origin "https://slardar.example"
 bytedcli slardar perfsee auth status --origin "https://slardar.example"
 bytedcli --json slardar perfsee project config --url "https://slardar.example/perfsee/projects/demo-project/lab"
+bytedcli slardar perfsee artifact list --url "https://slardar.example/perfsee/projects/demo-project/lab" --fields names
+bytedcli slardar perfsee artifact list --url "https://slardar.example/perfsee/projects/demo-project/lab" --branch main --name main
+bytedcli --json slardar perfsee artifact list --url "https://slardar.example/perfsee/projects/demo-project/lab" --view artifacts --hash <commit-hash> --name demo-app --exact --page 1 --page-size 20
+bytedcli slardar perfsee artifact search --url "https://slardar.example/perfsee/projects/demo-project/bundle/7797?baseline=7795" --file main.29537b4d.js --bid <bid>
+bytedcli slardar perfsee artifact get --url "https://slardar.example/perfsee/projects/demo-project/bundle/7797?baseline=7795"
+bytedcli slardar perfsee artifact download --url "https://slardar.example/perfsee/projects/demo-project/bundle/7797?baseline=7795" --set both --kind content,source-context -o ./perfsee-artifact
+bytedcli slardar perfsee entrypoint list --url "https://slardar.example/perfsee/projects/demo-project/lab" --artifact-name main --page 1 --page-size 20
+bytedcli slardar perfsee entrypoint list --url "https://slardar.example/perfsee/projects/demo-project/lab" --artifact-name main --fields names
+bytedcli slardar perfsee branch list --url "https://slardar.example/perfsee/projects/demo-project/lab"
+bytedcli slardar perfsee scm list --url "https://slardar.example/perfsee/projects/demo-project/lab"
+bytedcli slardar perfsee version list --url "https://slardar.example/perfsee/projects/demo-project/lab" --name main --branch main
+bytedcli slardar perfsee version get --url "https://slardar.example/perfsee/projects/demo-project/lab" --hash <commit-hash>
 bytedcli slardar perfsee permission get --url "https://slardar.example/perfsee/projects/demo-project/settings/pages"
 bytedcli slardar perfsee setting get --url "https://slardar.example/perfsee/projects/demo-project/settings/pages"
 bytedcli slardar perfsee page list --url "https://slardar.example/perfsee/projects/demo-project/settings/pages"
@@ -230,6 +224,7 @@ bytedcli --json slardar os issue log --symbolicate --url "https://slardar.exampl
 
 ## Behavior notes
 
+- `slardar app-cli --region TT` automatically selects `i18n-tt` authentication for that invocation; `CN` maps to `cn` and `TEST` to `boe`. Region values are case-sensitive: use `CN`, `TT`, or `TEST`. An explicit conflicting global `--site` (including `BYTEDCLI_CLOUD_SITE`) or `--auth-site` is rejected. With an explicit region, business commands require matching managed credentials or an explicit JWT; authentication failures are returned without falling back to a possibly different-site local token. Without `--region`, the existing default credential resolver is preserved, including environment JWT and legacy override handling under explicit global site/auth-site settings. Login and help remain available. The global default is unchanged, and request-scoped JWTs must still match the selected site. Explicit `--jwt` and `SLARDAR_APPBUTLER_JWT` overrides keep their native priority.
 - `slardar web dashboard get --with-raw` is the easiest way to capture the current dashboard payload before editing. Reuse the returned `items` and `extra` with `dashboard update --items-file ... --extra-file ...` when you need a full dashboard rewrite.
 - `slardar web dashboard item add` accepts a single dashboard item JSON object; `slardar web dashboard update` accepts the full dashboard `items` array plus optional `extra`.
 - `slardar pc log list` extracts `aid / region / start_time / end_time / is_cts_time / reverse`, the selector, and the active category from a `logQuery_v2` URL. Repeat semantic `--log-type` values to combine `exception / process-status / custom-event / custom-log / network / fulldump`; bytedcli maps them to the verified page wire contract. `active_tab=did` means all six categories. The backward-compatible `--report-type mediasdk_log` shortcut selects `custom-log`; it cannot be combined with `--log-type`. Without an explicit filter or a `logQuery_v2` category, the default remains `mediasdk_log`. A query window cannot exceed 7 days. `--time-type client|server` and `--order asc|desc` override the URL values; the defaults are client time and ascending order. Keywords/regex filter the fetched page locally, and `next_page_token` continues server pagination without embedding the selected UID/DID. Regex matching runs in a time-bounded worker. Query output follows existing Slardar log commands and does not redact authorized fields by default; treat JSON/text output as sensitive.
@@ -249,3 +244,5 @@ bytedcli --json slardar os issue log --symbolicate --url "https://slardar.exampl
 
 - `references/slardar-cat.md`
 - `references/slardar.md`
+
+Artifact cursor pagination (`--view artifacts`): when `has_next_page=true` and `next_page_token` is non-null, pass `next_page_token` to `--page-token` and omit `--page`. `next_page_token` is derived from the backend end cursor only when another page exists; it is `null` on the last page. `end_cursor` preserves the raw backend end cursor and can remain non-null on the last page. Stop when `has_next_page` is not `true` or `next_page_token` is `null`; do not use `end_cursor` to decide whether to continue. Cursor continuation returns `page: null`; offset pagination returns its page number. `--page-token` cannot be combined with `--page > 1`. `--page-size` must be between 1 and 100. Bundle URLs supply branch/name/hash defaults only when none of these three filters is explicit; an explicit `--hash` queries across branches unless `--branch` is also supplied.

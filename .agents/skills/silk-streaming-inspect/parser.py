@@ -34,6 +34,7 @@ ZeroFormattable struct 序列化约定：
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import struct
 import sys
@@ -43,8 +44,7 @@ from pathlib import Path
 from typing import Optional
 
 
-PROJECT_ROOT = Path("f:/Perforce/Project-T3-baiyuan")
-SCENE_BASE = PROJECT_ROOT / "client/Assets/ResTemp/Scene/PCGLevel/Lithos"
+SCENE_PATH = Path("Assets/ResTemp/Scene/PCGLevel/Lithos")
 
 
 # StreamingAssetType / SceneObjectLevel：未知值原样输出
@@ -311,8 +311,8 @@ def decode_chunk_index(chunk_index: int) -> tuple[int, int]:
 
 # ---------- 业务工具 ----------
 
-def resolve_scene_dir(scene_arg: str) -> Path:
-    p = Path(scene_arg)
+def resolve_scene_dir(scene_arg: str, project_root: Optional[Path] = None) -> Path:
+    p = Path(scene_arg).expanduser()
     if p.is_dir():
         if (p / "ReleaseData").is_dir():
             return p
@@ -320,10 +320,16 @@ def resolve_scene_dir(scene_arg: str) -> Path:
             return p.parent.parent.parent
     if p.is_file() and p.suffix == ".prefab":
         return p.parent
-    candidate = SCENE_BASE / scene_arg
-    if candidate.is_dir():
-        return candidate
-    raise FileNotFoundError(f"无法定位场景目录: {scene_arg}")
+    configured = project_root or os.environ.get("T3_PROJECT_ROOT")
+    cwd = Path.cwd()
+    roots = (Path(configured).expanduser(),) if configured else (cwd, *cwd.parents)
+    if not p.is_absolute():
+        for root in roots:
+            for project in (root, root / "client"):
+                candidate = project / SCENE_PATH / p
+                if candidate.is_dir():
+                    return candidate
+    raise FileNotFoundError(f"无法定位场景 {scene_arg}，请传场景路径或在子命令前指定 --project-root。")
 
 
 def get_block_dir(scene_dir: Path) -> Path:
@@ -392,14 +398,14 @@ def block_path_for_chunk(block_dir: Path, sx: int, sy: int) -> Optional[Path]:
 # ---------- 子命令 ----------
 
 def cmd_list_layers(args) -> int:
-    scene_dir = resolve_scene_dir(args.scene)
+    scene_dir = resolve_scene_dir(args.scene, args.project_root)
     prefab = find_streaming_prefab(scene_dir)
     if prefab is None:
         print(f"[!] 未找到 *_streaming.prefab on {scene_dir}")
         return 1
     mapping = parse_layer_mapping(prefab)
     print(f"场景: {scene_dir.name}")
-    print(f"streaming prefab: {prefab.relative_to(PROJECT_ROOT)}")
+    print(f"streaming prefab: {prefab.resolve()}")
     print(f"动态图层共 {len(mapping)} 个：\n")
     print(f"{'idx':>3}  {'layerId':>13}  {'layer name':<30}")
     print("-" * 55)
@@ -486,7 +492,7 @@ def _dump_layer_infos(owner: str, infos: list[StreamingLayerInfoHeader],
 
 def cmd_query_layer(args) -> int:
     """跨整个场景查询 CustomLayerId 命中的 asset。"""
-    scene_dir = resolve_scene_dir(args.scene)
+    scene_dir = resolve_scene_dir(args.scene, args.project_root)
     prefab = find_streaming_prefab(scene_dir)
     mapping = parse_layer_mapping(prefab) if prefab else []
 
@@ -597,6 +603,7 @@ def _scan_layer_infos(target_id: int, owner_label: str,
 
 def main() -> int:
     p = argparse.ArgumentParser(prog="silk-streaming-inspect")
+    p.add_argument("--project-root", type=Path, help="T3 workspace or Unity project (default: T3_PROJECT_ROOT or cwd ancestors)")
     sub = p.add_subparsers(dest="cmd", required=True)
 
     p1 = sub.add_parser("list-layers", help="列出场景所有动态图层")
@@ -616,7 +623,10 @@ def main() -> int:
     p3.set_defaults(func=cmd_query_layer)
 
     args = p.parse_args()
-    return args.func(args)
+    try:
+        return args.func(args)
+    except FileNotFoundError as exc:
+        p.error(str(exc))
 
 
 if __name__ == "__main__":

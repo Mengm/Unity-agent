@@ -35,8 +35,10 @@ https://workflow.jn.bytedance.net/adp/projects/t3/apps/138255
 7. If the script times out, report that no completed zip was detected and ask before trying another control.
 8. Extract the completed zip to a fresh destination directory, then run the requested exe or auto-detect one executable when unambiguous.
 
+将 `$SkillDir` 设为本 `SKILL.md` 所在目录的绝对路径。
+
 ```powershell
-powershell -ExecutionPolicy Bypass -File ".Codex\skills\download-run-pc-zip\scripts\download_extract_run_pc_zip.ps1" `
+powershell -ExecutionPolicy Bypass -File "$SkillDir\scripts\download_extract_run_pc_zip.ps1" `
   -PageUrl "https://workflow.jn.bytedance.net/adp/projects/t3/apps/138255" `
   -FileName "WindowsPackage.zip" `
   -ExeName "Game.exe" `
@@ -71,6 +73,6 @@ Omit `-ExeName` only when the package contains a single obvious app `.exe`. Use 
 For a dry run:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File ".Codex\skills\download-run-pc-zip\scripts\download_extract_run_pc_zip.ps1" `
+powershell -ExecutionPolicy Bypass -File "$SkillDir\scripts\download_extract_run_pc_zip.ps1" `
   -FileName "WindowsPackage.zip" -NoRun
 ```

@@ -43,11 +43,7 @@ skills/local-crash-analysis/
 
 ### Step 1: 定位 Skill 目录
 
-```bash
-SKILL_DIR=$(find / -path "*/skills/local-crash-analysis/scripts/analyze_crash.py" -printf "%h" -quit 2>/dev/null)
-# 或直接使用已知路径
-SKILL_DIR="$USERPROFILE/.Codex/skills/local-crash-analysis/scripts"
-```
+将 `SKILL_DIR` 设为本 `SKILL.md` 所在目录下 `scripts` 的绝对路径。
 
 ### Step 2: 前置检查
 

@@ -30,18 +30,7 @@ skills/gpm-crash-analysis/
 
 ## 定位 Skill 目录
 
-执行任何操作前，先定位 skill 目录路径。skill 在项目的 `skills/gpm-crash-analysis/` 下：
-
-```bash
-# 方法 1：从当前项目定位
-SKILL_DIR="$(pwd)/skills/gpm-crash-analysis"
-
-# 方法 2：通过 find 定位（跨项目）
-SKILL_DIR=$(find / -path "*/skills/gpm-crash-analysis/gpm-api.js" -printf "%h" -quit 2>/dev/null)
-
-# 方法 3：已知项目路径
-SKILL_DIR="f:/bytegit/feishu-cli-1.8.2/skills/gpm-crash-analysis"
-```
+将 `SKILL_DIR` 设为当前加载的 `SKILL.md` 所在目录的绝对路径，确认 `$SKILL_DIR/gpm-api.js` 存在。不要根据当前工作目录推测安装位置。
 
 后续所有命令中使用 `$SKILL_DIR` 引用。
 

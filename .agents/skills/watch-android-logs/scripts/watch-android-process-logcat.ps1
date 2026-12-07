@@ -15,21 +15,21 @@ param(
 
 $ErrorActionPreference = "Stop"
 
+function Get-SdkRoots {
+  if ($env:ANDROID_HOME) { $env:ANDROID_HOME }
+  if ($env:ANDROID_SDK_ROOT) { $env:ANDROID_SDK_ROOT }
+  if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA 'Android\Sdk' }
+}
+
 function Resolve-Adb {
   $adb = Get-Command adb -ErrorAction SilentlyContinue
   if ($adb) {
     return $adb.Source
   }
 
-  $candidates = @(
-    "D:\Lib\android_sdk\platform-tools\adb.exe",
-    "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe"
-  )
-
-  foreach ($candidate in $candidates) {
-    if (Test-Path -LiteralPath $candidate) {
-      return $candidate
-    }
+  foreach ($sdk in Get-SdkRoots) {
+    $candidate = Join-Path $sdk 'platform-tools\adb.exe'
+    if (Test-Path -LiteralPath $candidate -PathType Leaf) { return $candidate }
   }
 
   throw "adb was not found. Add Android platform-tools to PATH or install the Android SDK."
@@ -41,13 +41,12 @@ function Resolve-Aapt {
     return $aapt.Source
   }
 
-  $root = "D:\Lib\android_sdk\build-tools"
-  if (Test-Path -LiteralPath $root) {
-    $candidate = Get-ChildItem -Path $root -Recurse -Filter aapt.exe -ErrorAction SilentlyContinue |
-      Sort-Object FullName -Descending |
-      Select-Object -First 1
-    if ($candidate) {
-      return $candidate.FullName
+  foreach ($sdk in Get-SdkRoots) {
+    $root = Join-Path $sdk 'build-tools'
+    if (Test-Path -LiteralPath $root -PathType Container) {
+      $candidate = Get-ChildItem -LiteralPath $root -Recurse -File -Filter aapt.exe -ErrorAction SilentlyContinue |
+        Sort-Object FullName -Descending | Select-Object -First 1
+      if ($candidate) { return $candidate.FullName }
     }
   }
 

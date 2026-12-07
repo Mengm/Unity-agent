@@ -5,10 +5,10 @@ description: 查询 Unity project 中 asset 的 GUID、路径、引用关系、L
 
 # Unity Artifact Inspect
 
-默认使用独立 CLI，不打开 Unity Editor，只读项目磁盘快照：
+默认使用仓库内的 assetdb-cli 读取磁盘快照。将 `$SkillDir` 设为本 `SKILL.md` 所在目录的绝对路径。
 
 ```powershell
-$ASSETDB = "G:\workflow\Unity-agent\tools\assetdb-cli\assetdb.cmd"
+$ASSETDB = Join-Path $SkillDir "..\..\..\tools\assetdb-cli\assetdb.cmd"
 ```
 
 这个 CLI 读取 `.meta`、`Assets/`、`Packages/`、`Library/PackageCache/`、`Library/ArtifactDB`、`Library/Artifacts/` 和文本序列化资源。它不是 Editor 内实时 AssetDatabase；如果 Editor 正在 import，查询结果以磁盘上已经落盘的 Library 为准。
@@ -46,8 +46,8 @@ $ASSETDB = "G:\workflow\Unity-agent\tools\assetdb-cli\assetdb.cmd"
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File `
-  G:\workflow\Unity-agent\tools\assetdb-cli\bin\build-lmdb-dump.ps1 `
-  -UnitySourceRoot G:\agents-source
+  (Join-Path (Split-Path $ASSETDB) "bin\build-lmdb-dump.ps1") `
+  -UnitySourceRoot <Unity源码根目录>
 ```
 
 脚本从 Unity 源码的 `External\LMDB` 编译，只依赖本机 MSVC C++ 工具链，不依赖 Unity Editor。
@@ -86,12 +86,6 @@ GUID 到 artifact 的链路：
 
 磁盘 artifact 文件名是 `producedFiles[].contentHash`，不是 GUID，也不是 artifactID。
 
-## 旧脚本 fallback
+## Python 入口
 
-旧入口仍保留：
-
-```powershell
-python G:\workflow\Unity-agent\.agents\skills\unity-artifact-inspect\unity_artifact.py refs <project> <target>
-```
-
-只有当 `assetdb-cli` 文件缺失或用户明确要求旧脚本时才使用 fallback。
+当仓库 CLI 缺失或用户指定 Python 时，参照 [Python CLI 用法](references/python-cli.md) 调用技能自带的 `unity_artifact.py`。支持 `refs`、`resolve`、`inspect`、`index`。此入口使用技能目录下的 LMDB 工具，详细依赖和输出格式见该说明。

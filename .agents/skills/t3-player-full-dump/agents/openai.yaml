@@ -1,0 +1,4 @@
+interface:
+  display_name: "T3 Player Full Dump"
+  short_description: "采集 T3 Player 崩溃完整内存转储，供 GPU hang 排查使用"
+  default_prompt: "使用 $t3-player-full-dump 为 T3 Player 采集崩溃 Full Dump，并将结果交给 GPU-hang 排查流程。"

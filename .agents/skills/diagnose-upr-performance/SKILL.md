@@ -11,7 +11,7 @@ description: "Analyze Unity UPR reports for low FPS, frame-budget overruns, stut
 
 - 读取 [API 与认证](references/api-and-auth.md)，确认 `/open-api` 与站点 `/backend` 的区别。
 - 本 skill 不包含凭据。该私有部署的 `/backend` 使用登录 Cookie；从用户明确提供的独立文件或环境变量读取，只发送到报告所属 origin。不要从浏览器配置目录搜集凭据，不要写入 skill、代码、报告、manifest 或 Git。
-- **下载前检查 Cookie。** 优先复用当前会话已授权的 Cookie／文件路径，其次检查 `UPR_COOKIE_FILE`、`UPR_COOKIE`；均未提供时，按认证参考中的[本机固定凭据文件](references/api-and-auth.md#local-cookie)读取。只报告有无配置或文件是否可读，不输出值。不要要求已提供有效凭据的用户重复获取。
+- **下载前检查 Cookie。** 优先复用当前会话已授权的 Cookie／文件路径，其次检查 `UPR_COOKIE_FILE`、`UPR_COOKIE`；均未提供时，按认证参考中的[用户级凭据文件](references/api-and-auth.md#local-cookie)读取。只报告有无配置或文件是否可读，不输出值。不要要求已提供有效凭据的用户重复获取。
 - **缺少 Cookie 时主动引导。** 没有凭据、文件不存在／为空或格式无效时，按 [获取 Cookie 提示](references/api-and-auth.md#missing-cookie) 给用户完整步骤，说明当前无法下载受保护数据，并请用户保存到独立文件后提供路径。不能只抛一句“需要 Cookie”，也不要先批量请求接口再报错。等待期间可继续分析已下载数据。
 - **过期时提示更新。** `401` 或 `invalid login state` 时停止依赖此认证的请求，用同一流程提示重新登录、刷新请求并更新 Cookie 文件；`403` 同时提示确认账号对报告的访问权限，不把所有权限错误都判成 Cookie 过期。
 - **纯离线分析不索要 Cookie。** 已有本地 JSON 足以完成的 `analyze`、`inspect`、`fluctuation` 直接执行；需要补充线上证据时再检查认证。
@@ -24,13 +24,14 @@ description: "Analyze Unity UPR reports for low FPS, frame-budget overruns, stut
 需要 Node.js 20+，仅使用内置模块，不调用模型 API。入口为 `scripts/upr.mjs`；先运行 `--help` 查看命令。
 
 ```powershell
-$uprTool = 'C:\ForkFolder\Unity-agent\.agents\skills\diagnose-upr-performance\scripts\upr.mjs'
-# Cookie 文件由用户准备，放在 skill 和输出目录之外。
-node $uprTool collect --report 'https://gtl-upr.dailygn.com/report/REPORT_UUID' --out 'C:\Temp\upr-run' --cookie-file 'C:\Private\upr-cookie.txt'
-node $uprTool analyze --dir 'C:\Temp\upr-run'
+# $SkillDir 为当前 SKILL.md 所在目录，$runDir 为本次报告的独立输出目录。
+$uprTool = Join-Path $SkillDir 'scripts/upr.mjs'
+# $cookieFile 指向已授权的独立文件。使用环境变量认证时省略 --cookie-file 参数。
+node $uprTool collect --report 'https://gtl-upr.dailygn.com/report/REPORT_UUID' --out $runDir --cookie-file $cookieFile
+node $uprTool analyze --dir $runDir
 # 精确到 API 提供的实际帧号；数据库 id 由脚本自动映射。
-node $uprTool get --report 'https://gtl-upr.dailygn.com/report/REPORT_UUID' --out 'C:\Temp\upr-run' --kind flame --frame 42013 --cookie-file 'C:\Private\upr-cookie.txt'
-node $uprTool inspect --input 'C:\Temp\upr-run\flame-42013.json' --frame 42013
+node $uprTool get --report 'https://gtl-upr.dailygn.com/report/REPORT_UUID' --out $runDir --kind flame --frame 42013 --cookie-file $cookieFile
+node $uprTool inspect --input (Join-Path $runDir 'flame-42013.json') --frame 42013
 ```
 
 示例中的 REPORT_UUID 必须替换为用户报告 ID；不要照抄历史 ID。脚本只读 `/backend`；公开 Open API 的使用另见认证参考。支持 `UPR_COOKIE_FILE` / `UPR_COOKIE` 环境变量，不把 Cookie 值放入命令行参数。缓存只复用 URL 和 SHA-256 匹配的文件；未完成采集重新读取时使用 `--refresh`。

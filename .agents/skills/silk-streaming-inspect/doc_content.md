@@ -14,57 +14,42 @@
 脚本路径：
 
 ```
-F:\Perforce\Project-T3-baiyuan\.claude\skills\silk-streaming-inspect\parser.py
+$SKILL_DIR/parser.py
 ```
 
-调用方式：
+`SKILL_DIR` 为当前 `SKILL.md` 所在目录。用场景名查询时，可在子命令前传 `--project-root` 或设置 `T3_PROJECT_ROOT`。
 
 ```bash
-python "F:/Perforce/Project-T3-baiyuan/.claude/skills/silk-streaming-inspect/parser.py" <subcommand> [args...]
+python "$SKILL_DIR/parser.py" <subcommand> [args...]
 ```
 
 也可让 Claude Code 自动触发：在对话中说"动态图层加载不出来"、"BossFight02 这个 layer 有哪些资源"、"layer_block 里有什么"等关键词，Claude 会自动调用本 skill。
 
-# 三、四个子命令详解
+# 三、三个子命令详解
 
 ## 3.1 list-layers — 列出场景所有动态图层
 
-输出每个图层的 **layerId、name、layer_block 中的空间索引节点数**。
+输出每个图层的 **索引、layerId 和 name**。
 
 ```bash
-python parser.py list-layers TaijiBase_ConstructedArmor_Objective_01a
+python "$SKILL_DIR/parser.py" list-layers TaijiBase_ConstructedArmor_Objective_01a
 ```
 
 `<scene>` 参数支持三种形式：
 
-- 场景名（自动拼接到 `client/Assets/ResTemp/Scene/PCGLevel/Lithos/`）
+- 场景名（从指定工程或当前工作目录的祖先查找 `[client/]Assets/ResTemp/Scene/PCGLevel/Lithos/`）
 - streaming.prefab 完整路径
 - 包含 `ReleaseData/` 的目录路径
 
-**示例输出：**
-
-```
-场景: TaijiBase_ConstructedArmor_Objective_01a
-streaming prefab: client\Assets\ResTemp\Scene\PCGLevel\Lithos\...
-动态图层共 12 个：
-
-idx        layerId  layer name                 spatial nodes
-----------------------------------------------------------------
-  0    -1603526523  BossFight02                           76
-  1     -197455886  door_4_open                           72
-  2     -461395162  BossFight                             78
-  ...
-```
-
-**关键判断：** `spatial nodes = 0` 表示 layer_block 中没有此图层的空间索引节点，导出阶段就有问题。
+示例中索引 0 对应 `BossFight02`，layerId 为 `-1603526523`。空间节点数据需另查索引文件。
 
 ## 3.2 query-layer — 查询某图层的所有 streaming asset
 
 `<layer>` 接受 **layerId（整数，含负数）或 layer 名称**。
 
 ```bash
-python parser.py query-layer TaijiBase_ConstructedArmor_Objective_01a BossFight02
-python parser.py query-layer TaijiBase_ConstructedArmor_Objective_01a -1603526523
+python "$SKILL_DIR/parser.py" query-layer TaijiBase_ConstructedArmor_Objective_01a BossFight02
+python "$SKILL_DIR/parser.py" query-layer TaijiBase_ConstructedArmor_Objective_01a -1603526523
 ```
 
 **输出字段：**
@@ -73,7 +58,7 @@ python parser.py query-layer TaijiBase_ConstructedArmor_Objective_01a -160352652
 - SceneObjectLevel（0=Level1, 1=Level2, 2=Level3）
 - LoadDistance
 - CustomLoadControlData（CLCD）
-- 该图层关联的所有 prefab 名（按 block 分组）
+- 匹配的 StreamingAssetHeader 数量
 
 **示例输出：**
 
@@ -99,30 +84,15 @@ block_07_09.bin        (467.7,165.3,586.1)      (75.0,1.2,27.1)        3(HIMR)  
 - **CLCD = 1**：该 asset 由 VirtualGeometry 替代，**开启 VG 时会被 CalcDistanceJob 过滤掉**
 - **CLCD = 0**：始终加载（不受 VG 影响）
 
-## 3.3 query-block — 查询某个 block 文件内容
+## 3.3 `inspect <info> <block> [--full]` — 检查配对的索引和数据文件
+
+将 `BLOCK_DIR` 设为目标场景的 `ReleaseData/Silk/BlockV2~` 目录。背景数据使用以下配对。分区数据需按 chunk 对应关系选择 `layer_block_*.bin` 和 `block_*.bin`，可用 `--chunk` 限定索引。
 
 ```bash
-python parser.py query-block "f:/.../BlockV2~/block_07_08.bin"
-python parser.py query-block block_07_08.bin --scene TaijiBase_ConstructedArmor_Objective_01a
+python "$SKILL_DIR/parser.py" inspect "$BLOCK_DIR/background_info.bin" "$BLOCK_DIR/background.bin" --full
 ```
 
-- 对 `layer_block_*.bin`：列出空间索引节点（中心、尺寸、bitmask、数据偏移 / 长度）
-- 对 `block_XX_YY.bin`：列出文件中检测到的 CustomLayerId 分布、所有 prefab 名
-
-## 3.4 search-asset — 按 prefab 名搜索所在图层
-
-输出该 prefab 名在哪些 block 中被引用（offset），并列出每个 block 中各图层的 asset header 数量、与 prefab 名引用位置的最小距离，供人工判断归属。
-
-```bash
-python parser.py search-asset TaijiBase_ConstructedArmor_Objective_01a Building_Lithos_Print_Floor_07a
-```
-
-**判断规则：**
-
-- **距离很近（< 5KB）** → 该 prefab 大概率属于该图层
-- **距离很远（> 30KB）** → 该 prefab 大概率不属于该图层
-
-要严格确认归属，对比 `query-layer` 输出中的 prefab 名列表。
+当前脚本按图层和二进制头查询，不提供按 prefab 名反查的子命令。确认具体 prefab 归属时还需核对导出清单或源场景。
 
 # 四、典型排查流程
 
@@ -131,26 +101,21 @@ python parser.py search-asset TaijiBase_ConstructedArmor_Objective_01a Building_
 ## 步骤 1：确认图层存在且有数据
 
 ```bash
-python parser.py list-layers <scene>
+python "$SKILL_DIR/parser.py" list-layers <scene>
 ```
 
 检查：
 - 场景里有该动态图层吗？
 - layerId 是多少？
-- `spatial nodes > 0`？（=0 说明导出阶段就有问题）
 
 ## 步骤 2：确认 prefab 已导出到 BlockV2
 
-```bash
-python parser.py search-asset <scene> X
-```
-
-检查 prefab 在哪个 block、距离哪个图层 asset 最近。
+核对导出清单、源场景和对应的 block 文件。
 
 ## 步骤 3：检查 asset 字段
 
 ```bash
-python parser.py query-layer <scene> <layerName>
+python "$SKILL_DIR/parser.py" query-layer <scene> <layerName>
 ```
 
 排查路径：
@@ -161,13 +126,9 @@ python parser.py query-layer <scene> <layerName>
 
 - 检查 `SceneObjectLevel` 是否在 `s_EnabledSceneObjectLevel` 中（默认 Level1/2/3 都启用）
 
-## 步骤 4：检查 layer_block bitmask
+## 步骤 4：检查资产头
 
-仍排查不出 → 检查 layer_block 是否覆盖该图层（bit 索引对应 `AvailableCustomLayerIds` 的 index）：
-
-```bash
-python parser.py query-block layer_block_00_00.bin --scene <scene>
-```
+按第 3.3 节使用 `inspect`，核对索引与 block 的配对关系。
 
 # 五、关键数据结构参考
 
@@ -224,7 +185,7 @@ return bFilterVG
 **排查路径：**
 
 1. `list-layers` 确认 BossFight02 (layerId=-1603526523) 存在，spatial nodes=76 ✅
-2. `search-asset Building_Lithos_Print_Floor_07a` 确认 prefab 在 block_07_08 / block_07_09 中 ✅
+2. 历史导出记录确认 `Building_Lithos_Print_Floor_07a` 在 block_07_08 / block_07_09 中 ✅
 3. `query-layer BossFight02` 发现 **4 个 asset：2 个 ECS（CLCD=1）+ 2 个 HIMR（CLCD=0）**
 
 **根因：**
@@ -242,8 +203,6 @@ return bFilterVG
 # 七、限制与注意
 
 - 解析基于 ZeroFormatter 二进制布局逆向，Silk 版本升级、字段顺序调整需重新校验
-- prefab 名提取使用正则 `(Building|Prop|FX|VFX|Env|Anim|Char|NPC)_*`，命名前缀不在此列的资产可能漏报
-- `search-asset` 的图层归属基于位置距离推断，存在歧义；以 `query-layer` 的精确字段值为准
 - 非 Windows 平台需注意路径分隔符；脚本内部已统一使用 forward slash
 
 # 八、相关代码位置

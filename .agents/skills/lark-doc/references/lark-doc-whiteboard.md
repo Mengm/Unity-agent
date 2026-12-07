@@ -121,8 +121,7 @@ Sub Agent 需要携带以下的最小上下文，以及后续的 [SVG 设计 Wor
 ###### 3.插入后审查
 
 插入画板后，可以从返回值使用 lark-cli 指令，将画板内容导出为 png
-图片。若是对设计不满意，可以修改后，删除原来的画板再重新插入，或是调用 [
-`../../lark-whiteboard/SKILL.md`](../../lark-whiteboard/SKILL.md) 编辑。
+图片。若是对设计不满意，可以修改后，删除原来的画板再重新插入，或是调用 外部技能 `lark-whiteboard` 编辑。
 
 ```bash
 lark-cli whiteboard +export \
@@ -140,7 +139,7 @@ lark-cli whiteboard +export \
 - board_token
 - 图表目标、推荐画板类型、受众
 - 与图表直接相关的源段落或数据
-- 要求读取 [`../../lark-whiteboard/SKILL.md`](../../lark-whiteboard/SKILL.md)，按其完整流程写入该 board_token
+- 要求读取 外部技能 `lark-whiteboard`，按其完整流程写入该 board_token
 
 多个画板互不依赖时，可并行启动多个 SubAgent；每个 SubAgent 只负责一个画板或一个 SVG 插入点，不要互相复用上下文。
 
@@ -156,4 +155,4 @@ lark-cli whiteboard +export \
 
 ## 关联参考
 
-- 画板查询/创作/修改/渲染写入：[`../../lark-whiteboard/SKILL.md`](../../lark-whiteboard/SKILL.md)
+- 画板查询/创作/修改/渲染写入：外部技能 `lark-whiteboard`

@@ -1,4 +1,0 @@
-interface:
-  display_name: "Download and Install APK"
-  short_description: "Download one exact APK from ADP or a browser"
-  default_prompt: "Use $download-install-apk to download one exact APK from ADP and install it on my connected Android phone."

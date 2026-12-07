@@ -9,8 +9,8 @@ Shader Variant Analyzer — JNFS Package Shader Parser (Route B)
     python shader_variant_analyzer.py <game_data_dir> [-o output_dir] [--project-dir <unity_project_dir>]
 
 示例:
-    python shader_variant_analyzer.py "C:/Users/Admin/Downloads/T3_development/Game_Data" -o ShaderReport
-    python shader_variant_analyzer.py "C:/Users/Admin/Downloads/T3_development/Game_Data" \
+    python shader_variant_analyzer.py "<package-dir>/Game_Data" -o ShaderReport
+    python shader_variant_analyzer.py "<package-dir>/Game_Data" \
         --project-dir "Project-T3-zhengyang.solis-development/client" -o ShaderReport
 
 依赖:
@@ -2732,11 +2732,11 @@ def main():
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 示例:
-  python shader_variant_analyzer.py "C:/Users/Admin/Downloads/T3_development/Game_Data"
-  python shader_variant_analyzer.py "C:/Users/Admin/Downloads/T3_development/Game_Data" -o ShaderReport
-  python shader_variant_analyzer.py "C:/Users/Admin/Downloads/T3_development/Game_Data" --jnfs-only
-  python shader_variant_analyzer.py "C:/Users/Admin/Downloads/T3_development/Game_Data" --unity-only
-  python shader_variant_analyzer.py "C:/Users/Admin/Downloads/T3_development/Game_Data" \\
+  python shader_variant_analyzer.py "<package-dir>/Game_Data"
+  python shader_variant_analyzer.py "<package-dir>/Game_Data" -o ShaderReport
+  python shader_variant_analyzer.py "<package-dir>/Game_Data" --jnfs-only
+  python shader_variant_analyzer.py "<package-dir>/Game_Data" --unity-only
+  python shader_variant_analyzer.py "<package-dir>/Game_Data" \\
     --project-dir "Project-T3-zhengyang.solis-development/client" -o ShaderReport
         """,
     )

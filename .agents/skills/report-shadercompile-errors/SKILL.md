@@ -16,12 +16,12 @@ Use this skill to turn a Unity shader compile log into a concise Chinese Markdow
 
 ## Generate Report
 
-Run the bundled script from any working directory:
+Set `$SkillDir` to the directory containing this `SKILL.md`, `$LogPath` to the confirmed input file and `$ReportDir` to the chosen output directory. Run from any working directory.
 
 ```powershell
-python C:\workflow\skills\report-shadercompile-errors\scripts\collect_shadercompile_errors.py `
-  "C:\Users\Admin\Downloads\shadercompile.log" `
-  --out "C:\workflow\ShaderReport\shadercompile_errors_YYYYMMDD.md"
+python "$SkillDir\scripts\collect_shadercompile_errors.py" `
+  $LogPath `
+  --out (Join-Path $ReportDir 'shadercompile_errors_YYYYMMDD.md')
 ```
 
 Default behavior:
@@ -36,8 +36,8 @@ Default behavior:
 For a quick parse check without writing a report:
 
 ```powershell
-python C:\workflow\skills\report-shadercompile-errors\scripts\collect_shadercompile_errors.py `
-  "C:\Users\Admin\Downloads\shadercompile.log" `
+python "$SkillDir\scripts\collect_shadercompile_errors.py" `
+  $LogPath `
   --summary-only
 ```
 
@@ -52,7 +52,7 @@ When the user asks to upload the Markdown report:
 Example:
 
 ```powershell
-Set-Location C:\workflow\ShaderReport
+Set-Location -LiteralPath $ReportDir
 lark-cli drive +import --as user --type docx --file .\shadercompile_errors_YYYYMMDD.md --name "Shader 编译错误报告 YYYYMMDD"
 ```
 

@@ -11,7 +11,9 @@ $ErrorActionPreference = 'Stop'
 
 function Get-DefaultDownloadDirs {
     $dirs = @()
-    if (Test-Path 'E:\Downloads') { $dirs += 'E:\Downloads' }
+    $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders'
+    $downloads = Get-ItemPropertyValue -LiteralPath $key -Name '{374DE290-123F-4565-9164-39C4925E467B}' -ErrorAction SilentlyContinue
+    if ($downloads) { $dirs += [Environment]::ExpandEnvironmentVariables($downloads) }
     if ($env:USERPROFILE) {
         $userDownloads = Join-Path $env:USERPROFILE 'Downloads'
         if (Test-Path $userDownloads) { $dirs += $userDownloads }

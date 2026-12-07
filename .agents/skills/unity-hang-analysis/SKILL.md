@@ -49,10 +49,20 @@ Get-Process Unity -ErrorAction SilentlyContinue |
 
 ## Step 2：读 Editor.log
 
-**日志路径：** `e:\WorkSpace\T3Trunk\client\logs\Editor.log`
+从目标进程的 `-projectPath`、`-logFile` 和项目配置确认实际路径。将 `$ProjectDir` 设为包含 Assets 的工程目录，`$EditorLog` 优先采用进程明确指定的文件。没有显式日志路径时，核对项目和当前用户下的候选文件是否属于本次会话。`$RunDir` 使用本次调查的独立输出目录。
 
-```bash
-tail -150 "e:/WorkSpace/T3Trunk/client/logs/Editor.log"
+```powershell
+if (-not $EditorLog) {
+  $candidates = @((Join-Path $ProjectDir 'logs/Editor.log'), (Join-Path $env:LOCALAPPDATA 'Unity/Editor/Editor.log'))
+  $candidates | Where-Object { Test-Path -LiteralPath $_ } | ForEach-Object { Get-Item -LiteralPath $_ }
+  # 核实后将 $EditorLog 设为目标文件。
+}
+if (-not $EditorLog) { throw 'Select the Editor.log for this process' }
+Get-Content -LiteralPath $EditorLog -Tail 150
+if (-not $RunDir) { $RunDir = Join-Path ([IO.Path]::GetTempPath()) ("unity-hang-" + [guid]::NewGuid()) }
+New-Item -ItemType Directory -Path $RunDir -Force | Out-Null
+$dumpPath = Join-Path $RunDir 'unity_hang.dmp'
+$dumpScript = Join-Path $RunDir 'dump_unity.py'
 ```
 
 重点关注：
@@ -105,8 +115,8 @@ def enable_debug_privilege():
     advapi32.AdjustTokenPrivileges(hToken, False, ctypes.byref(tp), ctypes.sizeof(tp), None, None)
     kernel32.CloseHandle(hToken)
 
-pid       = <PID>   # 替换为实际 PID
-dump_path = r"e:\WorkSpace\T3Trunk\client\logs\unity_hang.dmp"
+pid = int(sys.argv[1])
+dump_path = sys.argv[2]
 
 enable_debug_privilege()
 hProcess = kernel32.OpenProcess(PROCESS_ALL_ACCESS, False, pid)
@@ -120,13 +130,10 @@ print("Dump written:", dump_path)
 **提权运行（UAC 弹窗）：**
 
 ```powershell
-# 先把脚本放到 Windows 路径
-Copy-Item /tmp/dump_unity.py "e:\WorkSpace\T3Trunk\client\logs\dump_unity.py"
-
-# 提权执行
-$result = Start-Process -FilePath 'python' `
-  -ArgumentList 'e:\WorkSpace\T3Trunk\client\logs\dump_unity.py' `
-  -Verb RunAs -Wait -PassThru
+# 将上面的脚本保存到 $dumpScript，$TargetPid 为已核实的 Unity 进程号。
+$result = Start-Process -FilePath (Get-Command python.exe -ErrorAction Stop).Source `
+  -ArgumentList ('"{0}" {1} "{2}"' -f $dumpScript, [int]$TargetPid, $dumpPath) `
+  -Verb RunAs -Wait -PassThru -WindowStyle Hidden
 Write-Output "Exit: $($result.ExitCode)"
 ```
 
@@ -137,43 +144,35 @@ Write-Output "Exit: $($result.ExitCode)"
 ### 找 cdb.exe（动态查最新版 WinDbg Preview）
 
 ```powershell
-$cdb = Get-ChildItem 'C:\Program Files\WindowsApps' -Filter 'cdb.exe' -Recurse -Depth 4 |
-  Where-Object { $_.FullName -match 'WinDbg.*x64' } |
-  Sort-Object LastWriteTime -Descending |
-  Select-Object -First 1 -ExpandProperty FullName
-Write-Output $cdb
+$cdb = if ($env:CDB_PATH) { $env:CDB_PATH } else { (Get-Command cdb.exe -ErrorAction SilentlyContinue).Source }
+if (-not $cdb) {
+  $cdb = Get-AppxPackage Microsoft.WinDbg | ForEach-Object {
+    Join-Path $_.InstallLocation 'amd64/cdb.exe'
+  } | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+}
+if (-not $cdb) { throw 'Set CDB_PATH to the installed x64 cdb.exe' }
 ```
 
-典型路径：
-`C:\Program Files\WindowsApps\Microsoft.WinDbg_1.2603.20001.0_x64__8wekyb3d8bbwe\amd64\cdb.exe`
+### 生成命令文件并分析
 
-### 写 cdb 命令脚本（必须用 -cf 文件方式，不能用 -c 内联）
+将 `$PdbDir` 设为与目标 Editor 构建匹配的本地符号目录。通过 `-y` 传入符号路径，避免把目录写入命令文件。
 
-```
-# C:\tmp\cdb_cmds.txt
-.sympath SRV*C:\Symbols*https://msdl.microsoft.com/download/symbols;e:\WorkSpace\T3Trunk\unity\WindowsEditor
+```powershell
+if (-not $PdbDir) { throw 'Select matching Editor symbols' }
+$cache = Join-Path $env:LOCALAPPDATA 'Unity/Symbols'
+$cmdFile = Join-Path $RunDir 'cdb_cmds.txt'
+$cdbLog = Join-Path $RunDir 'cdb_out.txt'
+@'
 .echo === Main Thread (Thread 0) ===
 ~0s
 kn 40
 .echo === All threads brief (RIP) ===
 ~*e .if (1) { .echo ---TID @$tid---; kn 5 }
 q
-```
-
-### 运行（同步等待完成）
-
-```bash
-"$cdb" -z "e:/WorkSpace/T3Trunk/client/logs/unity_hang.dmp" \
-       -cf "C:/tmp/cdb_cmds.txt" \
-       -logo "e:/WorkSpace/T3Trunk/client/logs/cdb_out.txt"
-```
-
-### 查看关键线程
-
-读输出文件，先 grep 找 Unity 符号：
-```bash
-grep -n "Unity!\|DynamicHeap\|GarbageCollect\|AGCThread\|ShaderCache\|Unload\|RtlEnter" \
-    "e:/WorkSpace/T3Trunk/client/logs/cdb_out.txt" | head -60
+'@ | Set-Content -LiteralPath $cmdFile -Encoding ASCII
+& $cdb -y "$PdbDir;srv*$cache*https://msdl.microsoft.com/download/symbols" -z $dumpPath -cf $cmdFile -logo $cdbLog
+Select-String -LiteralPath $cdbLog -Pattern 'Unity!|DynamicHeap|GarbageCollect|AGCThread|ShaderCache|Unload|RtlEnter' |
+  Select-Object -First 60
 ```
 
 找到关键 TID 后，单独对其全栈分析：
@@ -254,10 +253,8 @@ IOService 线程:
 
 ### 日志里找 UnloadUnusedAssets
 
-```bash
-grep -n "Unload\|GC cycle\|UnloadScene\|unload" \
-    "e:/WorkSpace/T3Trunk/client/logs/Editor.log" | \
-    grep "14:5[0-9]" | tail -40
+```powershell
+Select-String -LiteralPath $EditorLog -Pattern 'Unload|GC cycle|UnloadScene' | Select-Object -Last 40
 ```
 
 典型触发序列：
@@ -271,14 +268,10 @@ grep -n "Unload\|GC cycle\|UnloadScene\|unload" \
 
 ### 代码里找调用点
 
-```bash
-# Lua 脚本
-grep -rn "UnloadUnusedAssets" \
-    "e:/WorkSpace/T3Trunk/code/LuaScripts/"
-
-# C# 脚本
-grep -rn "UnloadUnusedAssets" \
-    "e:/WorkSpace/T3Trunk/client/Assets/Scripts/Game/"
+```powershell
+# $LuaDir 为项目配置中实际的 Lua 源码目录。
+$sourceDirs = @((Join-Path $ProjectDir 'Assets/Scripts'), $LuaDir) | Where-Object { $_ -and (Test-Path -LiteralPath $_) }
+foreach ($dir in $sourceDirs) { rg -n 'UnloadUnusedAssets' -- $dir }
 ```
 
 已知调用点：
@@ -306,8 +299,8 @@ grep -rn "UnloadUnusedAssets" \
 
 | 资源 | 路径 |
 |------|------|
-| Editor.log | `e:\WorkSpace\T3Trunk\client\logs\Editor.log` |
-| Dump 输出 | `e:\WorkSpace\T3Trunk\client\logs\unity_hang.dmp` |
-| PDB 目录 | `e:\WorkSpace\T3Trunk\unity\WindowsEditor` |
-| Symbol cache | `C:\Symbols` |
-| cdb.exe | `C:\Program Files\WindowsApps\Microsoft.WinDbg_1.2603.*_x64__*\amd64\cdb.exe` |
+| Editor.log | `$EditorLog` |
+| Dump 输出 | `$dumpPath` |
+| PDB 目录 | `$PdbDir` |
+| Symbol cache | `$cache` |
+| cdb.exe | `$cdb` |

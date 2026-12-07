@@ -1,4 +1,0 @@
-interface:
-  display_name: "Download Run PC Zip"
-  short_description: "Download, extract, and run a PC zip."
-  default_prompt: "Use $download-run-pc-zip to download a PC zip package from ADP/JN Workflow, extract it, and run the executable."

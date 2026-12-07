@@ -30,6 +30,7 @@ bytedcli --json auth status
 ```
 
 - 补充：部分命令会自动按 `BYTEDCLI_USER_CLOUD_JWT -> AIME_USER_CLOUD_JWT` 或 `BYTEDCLI_USER_CODE_JWT -> AIME_USER_CODE_JWT` 回退；这些环境变量也不可用时再重新登录。
+- 需要一次注入多个控制面的用户 JWT 时，用站点专属变量 `BYTEDCLI_USER_CLOUD_JWT_<SITE>`，`<SITE>` 取 `CN` / `I18N_BD` / `I18N_TT` / `US_TTP` / `EU_TTP`（与 `BYTEDCLI_SERVICE_ACCOUNT_JWT_<SITE>` 同一套后缀；`boe` 归 `CN`，`i18n` 归 `I18N_BD`，`us-ttp-bdee` / `us-ttp-usts` 归 `US_TTP`）。解析优先级为站点专属 → `BYTEDCLI_USER_CLOUD_JWT` → `AIME_USER_CLOUD_JWT`；站点专属变量被视为注入方显式声明的控制面绑定，不参与 JWT `region` claim 校验。`bytedcli --json auth status` 的 `auth_env` 会给出实际命中的变量名。
 
 ## 目标站点已切换但仍然 401
 
