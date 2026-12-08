@@ -59,7 +59,7 @@ python3 ./unity-engine-squad/scripts/setup.py install
 
 安装不需要修改项目仓库、系统代理、Codex 全局模型或全局 AGENTS.md。Engine、Package 和 T3 仓库的实际路径由调度者按每次任务传入，可以是不同盘符或挂载目录。
 
-版本管理使用目标机器的 Git、P4 和 bytedcli。Codebase 相关操作依赖 `~/.agents/skills/bytedance-auth/SKILL.md` 与 `~/.agents/skills/bytedance-codebase/SKILL.md`。安装包只携带角色定义，保留这两个技能的独立安装和更新方式，不复制凭据。运行 `roles` 时会提示缺少的技能。无需登录即可在小队根目录执行 `python scripts/squad.py vcs --task "检查工作区"` 查看派工信息，实际操作由主聊天交给该角色。操作类型见 `python scripts/squad.py vcs --help`。
+版本管理使用目标机器的 Git、P4 和 bytedcli。Codebase 相关操作依赖 `~/.agents/skills/bytedance-auth/SKILL.md` 与 `~/.agents/skills/bytedance-codebase/SKILL.md`。安装包只携带角色定义，保留这两个技能的独立安装和更新方式，不复制凭据。运行 `roles` 时会提示缺少的技能。无需登录即可在小队根目录执行 `python scripts/squad.py vcs --task "检查工作区"` 查看派工信息，实际派工见[Orca 四队派工](../unity-squad-core/references/orca.md)。操作类型见 `python scripts/squad.py vcs --help`。
 
 ## 3. 登录、网络与验收
 
@@ -72,6 +72,8 @@ python scripts/setup.py doctor --network
 python scripts/setup.py smoke
 python scripts/setup.py smoke-memory
 ```
+
+四个 Skill 使用本机 Orca Orchestration 派工；先确认 Orca CLI 可连接运行时、工作区已注册，并已登录选用的 Claude 或 Codex。安装后按[派工与恢复说明](../unity-squad-core/references/orca.md)做一次只读验证。下列原生角色检查仍可用于排查旧任务。
 
 `roles` 核对两端的角色文件，并在本机运行官方 Codex 的 `debug prompt-input`，只检查 `spawn_agent.agent_type` 的七个角色，不启动模型回合或保存提示。环境中有同名 CLI 时使用 `python scripts/setup.py roles --codex "<官方 codex 可执行文件绝对路径>"`。若命令不可用，检查客户端版本和 CODEX_HOME。升级后新开聊天。当前聊天的工具清单可能仍是旧版。安装器不会改写全局 config.toml。
 

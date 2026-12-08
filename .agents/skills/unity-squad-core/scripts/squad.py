@@ -1,4 +1,4 @@
-"""Codex dispatch checkpoints. Only the main chat can attest user approval and author identity."""
+"""Unity squad dispatch checkpoints. Only the main chat can attest user approval and author identity."""
 import argparse
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -15,6 +15,7 @@ sys.dont_write_bytecode = True
 from antigravity import invoke
 from runtime import atomic, codex_home
 import candidate
+import orca_dispatch
 import workflow
 import lifecycle as flow
 from lifecycle import need, digest, read, frozen
@@ -38,7 +39,7 @@ def routing(team, task, lead):
 
 def dispatch(lead):
     path = codex_home()/"agents"/(lead+".toml")
-    info = dict(agent_type=lead, role_file=str(path), installed=path.is_file())
+    info = dict(agent_type=lead, role_file=str(path), installed=path.is_file(), backend="orca")
     if lead == VCS:
         skills = Path.home()/".agents"/"skills"
         info["skills"] = {name: str(skills/name/"SKILL.md") for name in ("bytedance-auth","bytedance-codebase")}
@@ -122,6 +123,8 @@ def status(run, st):
     attempts = sorted((run/"acp-attempts").glob("[0-9]*.json"))
     if attempts:
         st["acp_attempts"] = [json.loads(read(p)) for p in attempts]
+    if (run / "orca").is_dir():
+        st["orca_jobs"] = orca_dispatch.saved_jobs(run)
     info = st["progress"] = flow.progress(st)
     if info["lead"]:
         st["dispatch"] = dict(dispatch(info["lead"]), agent_id=info["lead_id"])
@@ -258,11 +261,11 @@ def develop(a, run, st):
                  for r in st.get("investigations", [])), "Record the crash lead's investigation first.")
         need(not crash_id or crash_id == requested, "Continue the original crash engineer.")
         need(not previous or previous == dict(role=CRASH, agent_id=requested),
-             "Continue the original Codex author agent.")
+             "Continue the original author session.")
         crash_id = requested
     known = st.get("code_author_id") or (previous or {}).get("agent_id") or crash_id
     requested = (a.agent_id or "").strip() or known
-    need(not known or requested == known, "Continue the original Codex author agent.")
+    need(not known or requested == known, "Continue the original author session.")
     if requested:
         st["code_author_id"] = requested
     if crash_id:
@@ -288,10 +291,10 @@ def review(a, run, st, artifact, body, sha):
     if role == CRASH:
         need(agent_id == st["crash_author_id"], "Continue the original crash engineer.")
     if not plan and st.get("code_author_id"):
-        need(st["code_author_id"] == agent_id, "Continue the original Codex author agent.")
+        need(st["code_author_id"] == agent_id, "Continue the original author session.")
     if identity.exists():
         need(json.loads(read(identity)) == dict(role=role, agent_id=agent_id),
-             "Continue the original Codex author agent.")
+             "Continue the original author session.")
     else: write(identity, dict(role=role, agent_id=agent_id))
     previous=sorted((p for p in folder.glob("[0-9]*.json") if p.stem.isdigit()),key=lambda p:int(p.stem))
     old = (st.get("reviewed_diff_sha") or (json.loads(read(previous[-1]))["artifact_sha"] if previous else None)) if not plan else None
@@ -380,6 +383,7 @@ def new_run(a):
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     sub=parser.add_subparsers(dest="action",required=True)
+    orca_dispatch.arguments(sub)
     new=sub.add_parser("new")
     new.add_argument("--workspace", type=Path)
     new.add_argument("--scope", default="")
@@ -453,7 +457,7 @@ def main():
             p.add_argument("--summary", help="Conclusion and remaining gaps")
         if action=="investigate":
             p.add_argument("--lead", required=True, choices=(*SPECIALISTS, "unity_architect"))
-            p.add_argument("--agent-id", required=True, help="Actual Codex lead agent ID.")
+            p.add_argument("--agent-id", required=True, help="Actual lead session ID.")
             p.add_argument("--assist", choices=SPECIALISTS)
             p.add_argument("--report", required=True, type=Path)
             p.add_argument("--summary", help="Brief conclusion and remaining gap for the parent")
@@ -465,7 +469,7 @@ def main():
             p.add_argument("--model",choices=MODELS[action],default=MODELS[action][0])
             p.add_argument("--timeout",type=int,default=900)
         if action in ("plan-review","code-review"):
-            p.add_argument("--author-id",required=True,help="Stable Codex agent ID returned at dispatch.")
+            p.add_argument("--author-id",required=True,help="Stable author session ID returned at dispatch.")
             p.add_argument("--author-note",required=True,type=Path,help="This round's exact author reply.")
             p.add_argument("--author-position",required=True,choices=("agree","discuss"),help="Author endorses this exact snapshot, or requests discussion.")
         if action in ("research","plan-review"): p.add_argument("--brief",required=action=="research",type=Path)
@@ -489,7 +493,12 @@ def main():
                 tasks.append(dict(run=str(path.parent), error=str(exc)))
         return tasks
     if a.action=="vcs" and not a.run:
-        return assist(a,None,{})
+        if not a.assign:
+            return assist(a,None,{})
+        # Standalone VCS still needs durable assignment and worker receipts.
+        init = argparse.Namespace(team="engine", goal=None, task=a.question, lead=None, workspace=None,
+                                  parent_run=None, scope=a.question, case=None, base=new.get_default("base"))
+        a.run = Path(new_run(init)["run"])
     if a.action=="new":
         if a.parent_run:
             need((a.independent or "").strip(), "For shared expertise use assist --run <run> --role <role> --question <question>. Separate tasks require --independent <reason>.")
@@ -498,6 +507,8 @@ def main():
         need(a.independent is None, "--independent requires --parent-run.")
         return new_run(a)
     run=a.run.resolve(strict=True); path=run/"state.json"; report=None
+    if a.action in ("orca-start", "orca-read", "orca-inbox"):
+        return orca_dispatch.handle(a, run, lock)
     if a.action == "explain":
         return workflow.explain(run, json.loads(read(path)), a.requested)
     if a.action in ("status", "handoff", "check"):

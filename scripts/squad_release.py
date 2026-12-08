@@ -88,8 +88,8 @@ def outputs(root, roles, render, release):
             raise ValueError(f"Invalid distribution entry: {name}")
         files[name] = components(assets, roles, render) if name == COMPONENTS else path.read_bytes()
     required = {f"{team}/{entry}" for team in entries for entry in ("SKILL.md", "agents/openai.yaml", "workflow.json", "references/workflow.md")}
-    required.update("unity-squad-core/scripts/"+name+".py" for name in ("squad", "workflow", "candidate", "lifecycle", "runtime", "acp", "antigravity", "memory_check"))
-    required.update({"unity-squad-core/references/contracts.md", ENGINE+"/scripts/squad.py"})
+    required.update("unity-squad-core/scripts/"+name+".py" for name in ("squad", "workflow", "candidate", "lifecycle", "runtime", "acp", "antigravity", "memory_check", "orca_dispatch"))
+    required.update({"unity-squad-core/references/contracts.md","unity-squad-core/references/orca.md", ENGINE+"/scripts/squad.py"})
     missing = (required | {COMPONENTS, ENGINE + "/scripts/setup.py"}) - files.keys()
     if missing:
         raise ValueError(f"Missing distribution entries: {sorted(missing)}")

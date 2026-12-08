@@ -356,7 +356,7 @@ class Checkpoints(unittest.TestCase):
 
     def test_refuse_author_switch(self):
         self.fake("research"); self.fake("plan-review",position="discuss")
-        with self.assertRaisesRegex(ValueError,"original Codex"):
+        with self.assertRaisesRegex(ValueError,"original author"):
             self.step("plan-review","--root", self.root,"--plan",self.plan,"--author-id","different",
                       "--author-note",self.plan,"--author-position","agree")
 
@@ -627,7 +627,7 @@ class Checkpoints(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.step("test", "--changes", self.diff)
         self.step("develop", "--agent-id", "next")
-        with self.assertRaisesRegex(ValueError, "original Codex"):
+        with self.assertRaisesRegex(ValueError, "original author"):
             self.fake("code-review")
         self.fake("code-review", extra=("--author-id", "next"))
         with self.assertRaisesRegex(ValueError, "independent"):

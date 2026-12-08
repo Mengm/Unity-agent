@@ -7,7 +7,7 @@ description: 定位与修复 Unity Editor 或 Player 崩溃、闪退、异常退
 
 保全 preserve、分析 diagnose、修复 fix。
 
-先读[本队流程](references/workflow.md)和[公共契约](../unity-squad-core/references/contracts.md)。从入口真实目录定位[调度器](../unity-squad-core/scripts/squad.py)，记为 `$sq`。新任务执行 `python $sq new --team crash --goal <目标> --task "<用户目标或具体症状>"`。已有任务用原 `run` 查询 `status`，按需协查。按 `dispatch.agent_type` 实际派工，复用已有作者。
+先读[本队流程](references/workflow.md)和[公共契约](../unity-squad-core/references/contracts.md)。从入口真实目录定位[调度器](../unity-squad-core/scripts/squad.py)，记为 `$sq`。新任务执行 `python $sq new --team crash --goal <目标> --task "<用户目标或具体症状>"`。已有任务用原 `run` 查询 `status`，按需协查。按照[Orca 派工说明](../unity-squad-core/references/orca.md)执行 `orca-start`，回到本单登记实际会话和报告。
 
 由 `unity_crash_engineer` 在同一阶段保全或补取现场、归因并拟定方案。优先保护原始进程和已有材料。没有本地 Dump 也可开始。按已有授权从 Slardar、工单、用户指定的 GPM 事件或构建归档查询并按缺口下载日志、Dump、模块与符号。记录事件、时间、构建、来源位置及符号匹配情况。保护原件，不记录令牌或临时签名链接。
 

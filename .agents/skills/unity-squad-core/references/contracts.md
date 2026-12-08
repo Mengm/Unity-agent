@@ -1,6 +1,6 @@
 # Unity 四队共用调度与评审流程
 
-当前 Codex 主聊天负责派工和人工审批，遵守项目 AGENTS.md、用户指定的工作区及授权范围。使用本地任务目录，不创建 Multica 工单。安装、升级、登录与网络配置见[安装说明](../../unity-engine-squad/INSTALL.md)。
+当前主聊天负责通过 Orca 派工并记录用户审批，遵守项目 AGENTS.md、用户指定的工作区及授权范围。使用本地任务目录，不创建 Multica 工单。安装、升级、登录与网络配置见[安装说明](../../unity-engine-squad/INSTALL.md)。
 
 `$sq` 为相对本文的 [../scripts/squad.py](../scripts/squad.py) 绝对路径。根据入口执行一次 `python $sq new --team <engine|bugfix|crash|performance> --goal <队内目标> --task "<用户目标或具体症状>"`，保存返回的 `run` 路径为 `$run`。已有任务先执行 `python $sq status --run $run`，旧版缺少 team 时按用户原目标选择流程并沿用任务目录。文件使用 UTF-8。
 
@@ -29,7 +29,7 @@
 | 崩溃、GPU Hang、卡死 | [Crash](../../unity-crash-squad/SKILL.md) | 崩溃工程师 |
 | 性能数据、长帧、内存、优化 | [Performance](../../unity-performance-squad/SKILL.md) | 性能工程师 |
 
-一个用户目标默认只建一个小队、一个 run，保留一条方案、批准、开发和验收记录。先派主责，有具体缺口再请共享角色。不同专业、多个症状或同一功能验收中暴露的问题都可以在原任务处理。用户明确指定入口时沿用该入口。Bugfix 的 `--task` 会识别首绘全黑、花屏、闪烁、RenderDoc 等画面线索，其他队保持原分工。省略描述沿用旧默认值。明确指定主责时用 `--lead <角色名>` 覆盖。主聊天查看 `route_reason`，将 `dispatch.agent_type` 原样传给 `spawn_agent` 的 `agent_type`。已有原作者用 `followup_task`。实际派工仍由主聊天完成。仅需分析、方案或复现时在相应阶段交付。
+一个用户目标默认只建一个小队、一个 run，保留一条方案、批准、开发和验收记录。先派主责，有具体缺口再请共享角色。不同专业、多个症状或同一功能验收中暴露的问题都可以在原任务处理。用户明确指定入口时沿用该入口。Bugfix 的 `--task` 会识别首绘全黑、花屏、闪烁、RenderDoc 等画面线索，其他队保持原分工。省略描述沿用旧默认值。明确指定主责时用 `--lead <角色名>` 覆盖。主聊天查看 `route_reason`，按[Orca 派工说明](orca.md)选择派工位置，向实际执行会话发出任务。仅需分析、方案或复现时在相应阶段交付。
 
 ### 默认在当前任务协查
 
@@ -78,9 +78,9 @@ python $sq vcs --run $run --operation p4-shelve --task "<客户端、编号 CL �
 | 反重力 `unity-plan-researcher` | Gemini 4 Carbon / high，使用 `unity-source-research`；简单调研可用 Carbon / medium。 |
 | 反重力 `unity-reviewer` | Gemini 4 Carbon / high，方案用 `unity-plan-review`，代码用 `unity-code-review`。疑难代码评审可从第一轮选择 Neon / xhigh。 |
 
-七个角色由 Codex 从独立 TOML 原生注册。用 `python <安装器路径>/setup.py roles --codex <官方 CLI 路径>` 检查新进程的派工清单。`dispatch.installed` 仅表示文件存在。旧聊天未列出角色时可新开聊天，或继续使用原作者。客户端无法按自定义角色名派工时，读取 `$CODEX_HOME/agents/<角色名>.toml`（默认 `~/.codex/agents/`），向子代理工具传入对应指令、模型和推理档。跨线程或生命周期疑难可给架构师单次用 Astra / xhigh，复杂测试归因可用 Astra / high。对于同一轮系列，用原 agent ID 继续该作者（例如 `followup_task`），不要让主聊天代写回复。真正无法继续作者时报告情况，不得冒用旧 ID。
+七个执行角色共用 Orca 派工入口。按[派工说明](orca.md)读取选定客户端的角色文件及模型偏好，登记可核验的会话身份。同一作者的续办必须回到原会话。
 
-反重力由 `agy acp --stdio --agent <角色>` 启动。架构师、开发者在 Codex 运行，调度者把作者的原话送入相应 ACP 会话，再把 Reviewer 完整意见返回给原作者。首次使用 `session/new`，之后每轮用 `session/load` 恢复保存的 ID。方案会话贯穿方案修订；每个获批方案的代码讨论另开会话，两者不会混用。CLI 角色限制为只读；客户端不授权命令、写入或外部工具。阶段技能正文由调用器从安装位置加载。辅助资料见 [复用说明](../../unity-engine-squad/references/antigravity-skills.md)。
+反重力由 `agy acp --stdio --agent <角色>` 启动。架构师、开发者在所选 Orca Agent 中运行，调度者把作者的原话送入相应 ACP 会话，再把 Reviewer 完整意见返回给原作者。首次使用 `session/new`，之后每轮用 `session/load` 恢复保存的 ID。方案会话贯穿方案修订；每个获批方案的代码讨论另开会话，两者不会混用。CLI 角色限制为只读；客户端不授权命令、写入或外部工具。阶段技能正文由调用器从安装位置加载。辅助资料见 [复用说明](../../unity-engine-squad/references/antigravity-skills.md)。
 
 ## 专项调查与派工
 
