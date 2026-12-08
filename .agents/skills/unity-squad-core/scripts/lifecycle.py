@@ -425,8 +425,8 @@ def progress(st):
         "testing": "test-result" if job else "test", "tested": "accept or retest",
         "accepted": "finish", "completed": "done", "blocked": "resume",
         "revise_code": "develop or code-review", "revise_plan": "plan-review",
-        "reviewing_plan": "check ACP attempt before retrying plan-review",
-        "reviewing_code": "check ACP attempt before retrying code-review",
+        "reviewing_plan": "check Bot attempt before retrying plan-review",
+        "reviewing_code": "check Bot attempt before retrying code-review",
         "researching": "check ACP attempt before retrying research",
     }.get(phase, phase.removesuffix("_failed").replace("_", "-"))
     if phase == "code_pass" and (st.get("environment_pending") or (not st.get("environment") and "upm" in st.get("candidate", {}).get("spec", {}))):

@@ -1,0 +1,82 @@
+{
+  "status": "proposal",
+  "executionDefaults": {
+    "botPermissionMode": "full-access",
+    "workerPermissionMode": "full-access",
+    "workerPlacement": "execution-host",
+    "taskScheduling": "serial",
+    "workspaceMode": "existing-folder"
+  },
+  "roles": {
+    "unity_architect": {
+      "name": "方案架构师",
+      "binding": "reuse",
+      "mode": "role_coordinator"
+    },
+    "unity_developer": {
+      "name": "Unity开发工程师",
+      "binding": "reuse",
+      "mode": "role_coordinator"
+    },
+    "unity_crash_engineer": {
+      "name": "崩溃分析工程师",
+      "binding": "reuse",
+      "mode": "role_coordinator"
+    },
+    "unity-reviewer": {
+      "name": "CodeReview工程师",
+      "binding": "reuse",
+      "mode": "independent_review_coordinator"
+    },
+    "unity_rendering_investigator": {
+      "name": "渲染调查员",
+      "binding": "planned",
+      "mode": "role_coordinator"
+    },
+    "unity_performance_engineer": {
+      "name": "性能分析工程师",
+      "binding": "planned",
+      "mode": "role_coordinator"
+    },
+    "unity_tester": {
+      "name": "测试工程师",
+      "binding": "planned",
+      "mode": "role_coordinator"
+    },
+    "unity_vcs_engineer": {
+      "name": "版本管理工程师",
+      "binding": "planned",
+      "mode": "role_coordinator"
+    }
+  },
+  "groups": {
+    "engine": [
+      "unity_architect",
+      "unity_developer",
+      "unity_tester",
+      "unity_vcs_engineer",
+      "unity-reviewer"
+    ],
+    "bugfix": [
+      "unity_architect",
+      "unity_rendering_investigator",
+      "unity_developer",
+      "unity_tester",
+      "unity_vcs_engineer",
+      "unity-reviewer"
+    ],
+    "crash": [
+      "unity_crash_engineer",
+      "unity_tester",
+      "unity_vcs_engineer",
+      "unity-reviewer"
+    ],
+    "performance": [
+      "unity_performance_engineer",
+      "unity_developer",
+      "unity_tester",
+      "unity_vcs_engineer",
+      "unity-reviewer"
+    ]
+  }
+}

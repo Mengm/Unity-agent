@@ -12,7 +12,8 @@ import tempfile
 from uuid import uuid4
 
 sys.dont_write_bytecode = True
-from antigravity import invoke
+import antigravity
+import bot_bridge
 from runtime import atomic, codex_home
 import candidate
 import orca_dispatch
@@ -21,8 +22,7 @@ import lifecycle as flow
 from lifecycle import need, digest, read, frozen
 
 MODELS = {"research": ("gemini-4-carbon-high", "gemini-4-carbon-medium"),
-          "plan-review": ("gemini-4-carbon-high",),
-          "code-review": ("gemini-4-carbon-high", "gemini-4-neon-xhigh")}
+          "plan-review": (), "code-review": ()}
 CRASH = "unity_crash_engineer"
 SPECIALISTS = ("unity_performance_engineer", CRASH, "unity_rendering_investigator")
 TESTER = "unity_tester"
@@ -31,6 +31,12 @@ ADVISORS = (*SPECIALISTS, "unity_architect", TESTER, VCS)
 VCS_ACTIONS = ("inspect", "git-sync", "git-branch", "git-commit", "git-push",
                "mr-create", "mr-status", "p4-sync", "p4-change", "p4-shelve", "p4-submit")
 TEAMS = workflow.TEAMS
+
+
+def invoke(stage, *args, **options):
+    if stage == "research":
+        return antigravity.invoke(stage, *args, **options)
+    return bot_bridge.review(stage, *args, **options)
 
 
 def routing(team, task, lead):
@@ -55,7 +61,8 @@ def attempt(a, run, st, brief, **options):
     path = folder/f"{number:08}.json"
     def now():
         return datetime.now(timezone.utc).isoformat()
-    rec = dict(number=number, stage=a.action, model=a.model, timeout=a.timeout,
+    rec = dict(number=number, stage=a.action, model=a.model,
+               transport="acp" if a.action == "research" else "orca-bot", timeout=a.timeout,
                started=now(), status="pending", plan_sha=st.get("plan_sha"),
                changes_sha=st.get("changes_sha"), input_sha=digest(brief.encode()))
     write(path, rec)
@@ -332,7 +339,8 @@ def review(a, run, st, artifact, body, sha):
     if not plan:
         brief += "\n候选基线 SHA-256 " + rec["candidate_sha"]
     try:
-        report=attempt(a,run,st,brief,session_file=folder/"session.json")
+        report=attempt(a,run,st,brief,session_file=folder/"session.json",
+                       run_path=run, lock=lock, artifact_sha=sha, author_id=agent_id)
         agreed=report["verdict"]=="pass" and a.author_position=="agree"
         rec.update(status="complete",review=report,consensus=agreed)
         write(log,rec)
@@ -359,9 +367,16 @@ def new_run(a):
         if a.goal and policy["goals"][a.goal]["delivery"] == "analysis":
             state["environment"] = candidate.environment(state["candidate"]["spec"])
     parent = a.parent_run.resolve(strict=True) if a.parent_run else None
+    if bot_bridge.profile_path().exists() and a.base.resolve() == (codex_home()/"unity-engine-squad/runs").resolve():
+        cfg = orca_dispatch.load(bot_bridge.profile_path())
+        if cfg["defaults"]["taskScheduling"] == "serial":
+            state["serial_workspace"] = cfg["workspace"]["id"]
     if parent:
         parent_state = json.loads(read(parent/"state.json"))
         workflow.load(parent, parent_state)
+        if parent_state.get("serial_workspace"):
+            state["serial_workspace"] = parent_state["serial_workspace"]
+            state["serial_parent"] = parent_state.get("serial_parent", str(parent))
         need(parent_state["phase"] not in ("blocked", "completed"), "Parent task is not active.")
         state["parent"] = dict(run=str(parent), team=parent_state.get("team"), reason=a.independent.strip(),
                                **flow.version(parent_state))
@@ -466,7 +481,10 @@ def main():
             p.add_argument("--crash-author-id", help="Continue the recorded crash lead as the repair author.")
         if action in MODELS:
             p.add_argument("--root",required=True,action="append",type=Path)
-            p.add_argument("--model",choices=MODELS[action],default=MODELS[action][0])
+            if action == "research":
+                p.add_argument("--model", choices=MODELS[action], default=MODELS[action][0])
+            else:
+                p.set_defaults(model="bot-configured")
             p.add_argument("--timeout",type=int,default=900)
         if action in ("plan-review","code-review"):
             p.add_argument("--author-id",required=True,help="Stable author session ID returned at dispatch.")
@@ -507,7 +525,7 @@ def main():
         need(a.independent is None, "--independent requires --parent-run.")
         return new_run(a)
     run=a.run.resolve(strict=True); path=run/"state.json"; report=None
-    if a.action in ("orca-start", "orca-read", "orca-inbox"):
+    if a.action in ("orca-start", "orca-read", "orca-inbox", "orca-feedback"):
         return orca_dispatch.handle(a, run, lock)
     if a.action == "explain":
         return workflow.explain(run, json.loads(read(path)), a.requested)
@@ -522,6 +540,8 @@ def main():
         st=json.loads(read(path))
         need(st["phase"] != "completed", "This task is completed.")
         need(st["phase"] != "blocked" or a.action == "resume", "Resume the blocked task first.")
+        if a.action in ("research", "plan-review", "approve", "develop", "code-review", "test", "prepare-test", "accept"):
+            bot_bridge.serial_turn(run, st)
         policy = workflow.authorize(run, st, a)
         if a.action == "change-goal":
             workflow.change_goal(st, policy, a.goal, a.reason)
@@ -611,7 +631,7 @@ def main():
                         snap=run/f"diff-{chash}.patch"; frozen(snap,raw)
                         report=review(a,run,st,snap,"已批准方案：\n"+read(run/f"plan-{sha}.md")+"\n本轮完整 diff：\n"+raw.decode("utf-8-sig"),chash)
                     else:
-                        need(st["phase"] in ("code_pass","testing","tested") and st.get("acp_code_pass") and chash==st.get("changes_sha"),"Test requires ACP consensus for this exact diff.")
+                        need(st["phase"] in ("code_pass","testing","tested") and st.get("acp_code_pass") and chash==st.get("changes_sha"),"Test requires CodeReview Bot consensus for this exact diff.")
                         job = flow.begin_test(a, run, st)
         write(path,st)
         if a.action=="test":

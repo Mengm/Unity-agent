@@ -7,6 +7,7 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+import bot_bridge as bots
 import orca_dispatch as orca
 import squad
 
@@ -56,6 +57,8 @@ class Dispatch(unittest.TestCase):
             data = {"terminal": {"handle": "dedicated"}}
         elif verb == "run-create":
             data = {"run": {"id": "run1"}}
+        elif verb == "send" and "--on" in args:
+            data = {"message": {"id": "msg"}}
         elif verb in ("worker-start", "send"):
             self.count += 1
             if "--agent" in args:
@@ -75,6 +78,86 @@ class Dispatch(unittest.TestCase):
         else:
             self.fail(args)
         return {"ok":True, "result":data}
+
+    def deploy(self, run, placement="execution-host"):
+        cfg = dict(target="remote", worker_host="exec", workspace=dict(path=str(self.root), id="wt"),
+                   roles={"unity_rendering_investigator":dict(id="bot", name="Renderer", agent="claude")},
+                   defaults=dict(workerPlacement=placement))
+        bots.profile_path().parent.mkdir(parents=True, exist_ok=True)
+        orca.save(bots.profile_path(),cfg)
+        for mock in (patch.object(bots,"profile",return_value=cfg), patch.object(bots,"response",side_effect=self.reply)):
+            mock.start()
+            self.addCleanup(mock.stop)
+        self.decision = "ready"
+        self.run_path = run
+        self.drift = False
+
+    def reply(self, cfg, role, req):
+        if self.drift:
+            path = self.run_path/"state.json"
+            orca.save(path,dict(orca.load(path),phase="blocked"))
+        return dict(req, chat="verified"),dict(decision=self.decision, summary="remote advice",agent="claude")
+
+    def test_execution_host_uses_local_frozen_spec_and_original_receipt(self):
+        run = self.new()
+        self.deploy(run)
+        job = self.start(run,"--agent","codex")
+        self.assertEqual((job["route"],job["consultation"]),("bot-local","ready"))
+        self.assertEqual(job["agent_id"],"orca_session_id:session-A")
+        self.start(run)
+        launches = [a for a in self.calls if a[1] == "worker-start"]
+        self.assertEqual(len(launches),1)
+        args = launches[0]
+        self.assertNotIn("--on",args)
+        self.assertIn("codex",args)
+        self.assertIn("path:"+str(self.root.resolve()),args)
+        self.assertNotIn("remote advice",Path(args[args.index("--spec-file")+1]).read_text(encoding="utf8"))
+        self.assertEqual(len([a for a in self.calls if "--on" in a]),1)
+
+    def test_consultation_timeout_reuses_request_and_read_cannot_launch(self):
+        run = self.new()
+        self.deploy(run)
+        with patch.object(bots,"response",return_value=None), patch.object(bots.time,"monotonic",side_effect=[1,300]):
+            with self.assertRaisesRegex(ValueError,"pending"):
+                self.start(run)
+        old, = orca.saved_jobs(run)
+        self.main("orca-read","--run",run,"--job",old["key"])
+        self.assertFalse(any(a[1] == "worker-start" for a in self.calls))
+        self.assertEqual(self.start(run)["bot_request"]["token"],old["bot_request"]["token"])
+        self.assertEqual(len([a for a in self.calls if "--on" in a]),1)
+
+    def test_consultation_cannot_override_stage_or_block(self):
+        run = self.new()
+        self.deploy(run)
+        self.decision = "blocked"
+        with self.assertRaisesRegex(ValueError,"Bot blocked"):
+            self.start(run)
+        self.decision = "ready"
+        self.drift = True
+        with self.assertRaisesRegex(ValueError,"Stage or task changed"):
+            self.start(run)
+        self.assertFalse(any(a[1] == "worker-start" for a in self.calls))
+
+    def test_feedback_checks_worker_and_reuses_role_chat(self):
+        run = self.new()
+        self.deploy(run)
+        job = self.start(run)
+        args = ("orca-feedback","--run",run,"--job",job["key"],"--report",self.brief)
+        with self.assertRaisesRegex(ValueError,"matching successful"):
+            self.main(*args)
+        shown = dict(state="succeeded",taskId=job["task_id"],runId=job["orca_run"],dispatchId=job["dispatch"])
+        with patch.object(orca,"cli",side_effect=lambda *a: dict(ok=True,result=shown) if a[1]=="worker-show" else self.cli(*a)):
+            self.main(*args)
+            self.main(*args)
+        self.assertEqual([a[a.index("--chat")+1] for a in self.calls if "--chat" in a],["new","verified"])
+        self.assertEqual(self.count,1)
+
+    def test_explicit_bot_direct_route_retained(self):
+        run = self.new()
+        self.deploy(run,"bot-direct")
+        job = self.start(run)
+        self.assertEqual(job["route"],"bot")
+        self.assertFalse(any(a[1] == "worker-start" for a in self.calls))
 
     def test_readonly_preview_and_real_entrypoint(self):
         run = self.new()

@@ -76,11 +76,11 @@ python $sq vcs --run $run --operation p4-shelve --task "<客户端、编号 CL �
 | `unity_crash_engineer` | Astra / high，调查崩溃、卡死、GPU Hang 和对象生命周期，获批后可延续原会话修复。 |
 | `unity_rendering_investigator` | Astra / high，对照异常帧与正常帧，追踪 GPU 事件、Shader、管线参数及引擎提交。 |
 | 反重力 `unity-plan-researcher` | Gemini 4 Carbon / high，使用 `unity-source-research`；简单调研可用 Carbon / medium。 |
-| 反重力 `unity-reviewer` | Gemini 4 Carbon / high，方案用 `unity-plan-review`，代码用 `unity-code-review`。疑难代码评审可从第一轮选择 Neon / xhigh。 |
+| CodeReview工程师 Bot | 独立完成正式方案评审和代码评审，分别使用 unity-plan-review 与 unity-code-review。 |
 
 七个执行角色共用 Orca 派工入口。按[派工说明](orca.md)读取选定客户端的角色文件及模型偏好，登记可核验的会话身份。同一作者的续办必须回到原会话。
 
-反重力由 `agy acp --stdio --agent <角色>` 启动。架构师、开发者在所选 Orca Agent 中运行，调度者把作者的原话送入相应 ACP 会话，再把 Reviewer 完整意见返回给原作者。首次使用 `session/new`，之后每轮用 `session/load` 恢复保存的 ID。方案会话贯穿方案修订；每个获批方案的代码讨论另开会话，两者不会混用。CLI 角色限制为只读；客户端不授权命令、写入或外部工具。阶段技能正文由调用器从安装位置加载。辅助资料见 [复用说明](../../unity-engine-squad/references/antigravity-skills.md)。
+仅 research 通过 Antigravity ACP 执行。plan-review 和 code-review 把作者原话、证据和版本直接交给已绑定的 CodeReview工程师 Bot。方案与代码使用独立聊天，同阶段后续轮次沿用已核实的聊天。评审员不派 Worker、不启动 ACP、不代替用户批准。缺少证据返回 insufficient_evidence。实际执行按[Orca 派工说明](orca.md)核对。
 
 ## 专项调查与派工
 
@@ -91,7 +91,7 @@ python $sq vcs --run $run --operation p4-shelve --task "<客户端、编号 CL �
    ```
 3. 只要求调查时交付结论并停止。要求修复时在同一任务把相关证据写入调研 brief 和方案验收点，继续下方流程。补充调查可在评审或测试期间登记。原有方案、批准与 diff 记录随任务保留，若结论改变范围或验收需重审方案。复用之前的记录时核实版本和现场是否仍匹配。
 
-## ACP 尝试记录
+## 调研和评审尝试记录
 
 每次实际调用调研、补充调研、方案评审或代码评审前写入独立的 `acp-attempts/序号.json`。`status` 返回 `acp_attempts`，按序查看阶段、时间、模型、超时、输入摘要、版本、会话、错误或裁决。中断遗留的 pending 仅表示结果未知。失败后先核对原因，在授权范围内按原命令重试，保留已有评审会话、工作目录和作者。成功不会清空旧错误。不能从历史成功推导当前批准。旧任务从升级后首次调用起记录，旧版已丢失的错误无法恢复。
 
@@ -116,7 +116,7 @@ python $sq vcs --run $run --operation p4-shelve --task "<客户端、编号 CL �
 
    例如，T3 的项目根包含 `AGENTS.md` 和 `.claude/skills/`，Unity 工程在其 `client/` 下。主城冒烟先按 `qa-env-setup` 从项目根运行只读环境探测 `python .claude/skills/qa-env-setup/scripts/env_probe.py`，核对目标 Editor，再按项目的 `test` 流程进场，以客户端场景就绪和帧推进为据。副本战斗自动化才选 `auto-test`。
 
-用 `python $sq status --run $run` 读取最近一次完整状态。任务目录的 `dialogue/plan/` 和 `dialogue/code-<方案SHA>/` 各存作者 ID、ACP 会话 ID 及每轮作者原话、版本、结论或错误；内容仅留在本机任务目录，包含业务材料时不要随安装包分发。恢复失败、额度不足或输出无效时停在未通过状态，不新建会话假装续聊，不用 Codex 代审。旧单轮任务保留记录；尚未批准的旧方案须经 ACP 讨论，已有的明确批准仍保留；若已有旧代码通过记录，按新流程重新取得 ACP 代码共识才能派测试。
+调研与评审沿用 acp_attempts 历史字段，按 transport 区分 acp 和 orca-bot。dialogue 下分别保存方案和代码的作者、评审 Bot、聊天、请求、SHA 和结论。旧 ACP 聊天不能冒充 Bot 会话。原会话不兼容时保留旧单，核清未结事项后重开评审，不继承旧批准。
 
 ## 候选、派工与验收
 

@@ -26,7 +26,8 @@ def cli(*args):
         exe = Path(os.environ["LOCALAPPDATA"]) / "Programs/orca/resources/bin/orca.exe"
     if not exe:
         raise ValueError("Set ORCA_CLI_COMMAND to the Orca CLI executable.")
-    proc = subprocess.run([exe, *args, "--environment", "local", "--json"],
+    host = [] if "--environment" in args or "--on" in args else ["--environment", "local"]
+    proc = subprocess.run([exe, *args, *host, "--json"],
                           capture_output=True, encoding="utf-8", errors="replace", timeout=240)
     try:
         envelope = json.loads(proc.stdout)
@@ -219,6 +220,8 @@ def start(a, run, lock):
     worktree = "path:" + str(workspace)
     with lock(run):
         st = load(statefile)
+        import bot_bridge as bots
+        bots.serial_turn(run, st)
         role, expected, scope = assignment(run, st, a.slot)
         instructions = flow.read(a.brief).strip()
         flow.need(instructions, "Supply the authorized scope and expected deliverable.")
@@ -257,6 +260,43 @@ def start(a, run, lock):
             save(job_file, {"key": key, "created": flow.now(), "round": a.round, "expected": expected, "slot":a.slot, "role":role, "agent":agent, "workspace":str(workspace),
                             "brief":instructions, "version":flow.version(st), "spec_sha":flow.digest(spec.read_bytes())})
         flow.need(flow.digest(spec.read_bytes()) == load(job_file)["spec_sha"], "Task file changed.")
+        job = load(job_file)
+        if "route" not in job:
+            if previous:
+                job["route"] = previous.get("route", "direct")
+            elif (folder/"start/operation.json").exists() or not bots.profile_path().exists():
+                job["route"] = "direct"
+            else:
+                cfg = load(bots.profile_path())
+                flow.need(role in cfg["roles"] or role in cfg["missing"], "Unrecognized deployment role.")
+                placement = cfg.get("defaults", {}).get("workerPlacement", "execution-host")
+                flow.need(placement in ("execution-host", "bot-direct"), "Invalid Worker placement.")
+                job["route"] = "direct"
+                if role in cfg["roles"]:
+                    job["route"] = "bot-local" if placement == "execution-host" else "bot"
+            save(job_file, job)
+        if job["route"] == "direct" and bots.profile_path().exists():
+            flow.need(bots.workspace(workspace) == load(bots.profile_path())["workspace"], "Wrong fixed workspace.")
+        if job["route"] == "bot":
+            if job.get("bot_request"):
+                return job
+            return bots.dispatch(run, folder, job, spec, previous, model, effort, lock)
+        if job["route"] == "bot-local" and not job.get("dispatch"):
+            cfg = bots.consult(run, folder, job, previous, lock)
+    if job["route"] == "bot-local" and not job.get("dispatch"):
+        advice = bots.wait_for_advice(cfg, job)
+        with lock(run):
+            job = load(job_file)
+            flow.need(job["bot_request"]["token"] == advice["bot_request"]["token"], "Bot request changed.")
+            job.update(advice)
+            save(job_file, job)
+            flow.need(job["consultation"] == "ready", "Bot blocked dispatch: " + job["bot_summary"])
+            current = load(statefile)
+            bots.serial_turn(run, current)
+            flow.need(current == st and assignment(run, current, a.slot)[0] == role
+                      and flow.digest(spec.read_bytes()) == job["spec_sha"],
+                      "Stage or task changed during Bot consultation. Recheck authorization.")
+            flow.need(bots.profile(role, workspace) == cfg, "Deployment changed during Bot consultation.")
     binding = coordinator(run, worktree, lock, a.recover)
     opfile = folder / "start/operation.json"
     if opfile.exists():
@@ -296,13 +336,17 @@ def start(a, run, lock):
     return refresh(run, key, lock)
 
 
-def refresh(run, key, lock):
+def refresh(run, key, lock, verified=None):
     flow.need(re.fullmatch("[0-9a-f]{32}", key), "Invalid Orca job key.")
     path = run / "orca/jobs" / key / "job.json"
     job = load(path)
     if not job.get("dispatch") or job.get("identity_status") in ("takeover_required", "launch_failed"):
         return job
-    identity, _ = author_session(job["dispatch"], "path:" + job["workspace"], job["agent"])
+    if verified:
+        identity = verified
+    else:
+        flow.need(job.get("route") != "bot", "Verify the Bot receipt first.")
+        identity, _ = author_session(job["dispatch"], "path:" + job["workspace"], job["agent"])
     if not identity:
         return job if job.get("agent_id") else dict(job, identity_status="unconfirmed")
     with lock(run):
@@ -342,6 +386,10 @@ def arguments(sub):
     p = sub.add_parser("orca-read", help="Inspect an Orca job and read its worker output")
     p.add_argument("--run", required=True, type=Path)
     p.add_argument("--job", required=True)
+    p = sub.add_parser("orca-feedback", help="Ask the original role Bot to check selected Worker evidence")
+    p.add_argument("--run", required=True, type=Path)
+    p.add_argument("--job", required=True)
+    p.add_argument("--report", required=True, type=Path)
     p = sub.add_parser("orca-inbox", help="Read the local run's Orca inbox without consuming messages")
     p.add_argument("--run", required=True, type=Path)
 
@@ -350,10 +398,30 @@ def handle(a, run, lock):
     if a.action == "orca-start":
         return start(a, run, lock)
     if a.action == "orca-inbox":
+        bot_sender = run / "orca/bot-sender/operation.json"
+        if bot_sender.exists():
+            handle = load(bot_sender)["receipt"]["result"]["terminal"]["handle"]
+            mail = result(cli("orchestration", "check", "--terminal", handle, "--all"))
+            if not (run / "orca/coordinator.json").exists():
+                return mail
+            return {"bot": mail, "direct": result(cli("orchestration", "inbox", "--terminal",
+                    "run:" + load(run / "orca/coordinator.json")["run"], "--limit", "100"))}
         owner = load(run / "orca/coordinator.json")
         return result(cli("orchestration", "inbox", "--terminal", "run:" + owner["run"], "--limit", "100"))
+    flow.need(re.fullmatch("[0-9a-f]{32}", a.job), "Invalid Orca job key.")
+    folder = run / "orca/jobs" / a.job
+    if a.action == "orca-feedback":
+        import bot_bridge
+        return bot_bridge.feedback(run, folder, a.report, lock)
+    job = load(folder/"job.json")
+    if job.get("route") == "bot":
+        import bot_bridge
+        return bot_bridge.observe(run, folder, job, lock)
     job = refresh(run, a.job, lock)
+    if job.get("agent_id"):
+        job["identity_status"] = "confirmed"
     if job.get("dispatch"):
         job["observation"] = result(cli("orchestration", "worker-show", "--dispatch", job["dispatch"]))
         job["output"] = result(cli("orchestration", "worker-read", "--dispatch", job["dispatch"]))
+        job["execution_state"] = (job["output"].get("status") or {}).get("worker") or job["observation"].get("state")
     return job

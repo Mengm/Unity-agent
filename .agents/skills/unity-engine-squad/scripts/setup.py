@@ -116,7 +116,7 @@ def files():
         if name == NAME+"/assets/components.zip":
             components = blob
     required = {skill+"/"+file for skill in SKILLS for file in ("SKILL.md", "agents/openai.yaml", "workflow.json", "references/workflow.md")}
-    required.update(CORE+"/scripts/"+name+".py" for name in ("squad", "workflow", "candidate", "lifecycle", "runtime", "acp", "antigravity", "memory_check", "orca_dispatch"))
+    required.update(CORE+"/scripts/"+name+".py" for name in ("squad", "workflow", "candidate", "lifecycle", "runtime", "acp", "antigravity", "memory_check", "orca_dispatch", "bot_bridge"))
     required.update({CORE+"/references/contracts.md",CORE+"/references/orca.md", NAME+"/scripts/squad.py"})
     if not required.issubset(entries) or components is None:
         raise ValueError("Incomplete Unity squads distribution. Extract the four skills and unity-squad-core together.")
