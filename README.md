@@ -13,7 +13,7 @@
 | [Unity任务协调官](bots/coordinator.md) | 接单、组织分工、收取批准、验收 |
 | [方案架构师](bots/unity_architect.md) | 只读定位与方案 |
 | [Unity开发工程师](bots/unity_developer.md) | 获批开发与返工 |
-| [CodeReview工程师](bots/reviewer.md) | 独立审查方案和实际差异 |
+| [CodeReview工程师](bots/reviewer.md) | 独立复核调查、方案和实际差异 |
 | [测试工程师](bots/unity_tester.md) | 复现、回归与实测证据 |
 | [性能分析工程师](bots/unity_performance_engineer.md) | 性能归因与对照 |
 | [崩溃分析工程师](bots/unity_crash_engineer.md) | 崩溃与挂起 |
@@ -24,7 +24,7 @@
 
 派工、问答、等待与续办使用 [Orca 原生 Orchestration](https://orca.dev/docs/cli/orchestration)。项目已有工具优先，T3 单据由 `issue-detail` 调用项目 `jnpm-cli`。详见[协作规则](.agents/skills/unity-squad-core/references/orca.md)。
 
-- **调查**。核对单号、范围、证据与限制。缺少原始采样时明确区分推断与实测。
+- **调查**。协调官核对范围，派专业 Bot 调查，交 CodeReview工程师独立复核。汇报时区分证据、推断和缺口。
 - **修改**。协调官在 Orca 询问用户是否批准具体方案。批准与版本一致性由角色根据聊天、差异和运行证据核对。拒绝后停止，变更范围重新确认。
 - **返工**。评审要求修改或测试失败时，核对原作者、失败原因和版本。变更后复审并独立复测，验收当前版本。
 - **恢复**。重启后从原聊天查当前任务与派工结果，先核实再续办。旧调度系统的历史记录只供查证，未完事项需在新聊天中明确范围与进度。
