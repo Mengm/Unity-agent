@@ -68,6 +68,20 @@ class OneTest(unittest.TestCase):
         prompt = brief(self.key, 1, 77)
         return verify(box, self.tag, prompt, chat)
 
+    def test_chat_report_precedes_single_adapter_receipt(self):
+        prompt = brief(self.key, 1, 77)
+        self.assertLess(prompt.index("先在当前协调官聊天"), prompt.index("再用 orchestration reply"))
+        self.assertIn("用户可见的中文报告，以 JNPM #1 开头", prompt)
+        self.assertIn("不用 NO_REPLY", prompt)
+        self.assertIn("原 handoff 发送一次 JSON 回执", prompt)
+        self.assertEqual(1, prompt.count("FINAL-" + self.tag))
+        rows = self.mail(prompt)
+        final = rows[-1]
+        rows[-1] = dict(final, body="JNPM #1 根因未确认，缺少原始转储。")
+        self.assertEqual("running", self.inspect(rows)[0])
+        rows.append(dict(final, id="7", sequence=7))
+        self.assertEqual("done", self.inspect(rows)[0])
+
     def test_no_fixed_roles_or_review(self):
         prompt = brief(self.key, 1, 77)
         for name in ("Engine", "Bugfix", "Performance", "Crash", "只读", "回写"):

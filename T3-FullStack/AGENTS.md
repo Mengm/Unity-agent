@@ -6,7 +6,11 @@
 | --- | --- |
 | `jnunity` | Unity 引擎源码（Git） |
 | `jnunity-packages` | UPM 包源码（Git） |
-| `Project-T3` | T3 游戏项目（Perforce），遵循项目内的 AGENTS.md |
+| `Project-T3` | T3 游戏项目（Perforce），Unity 工程在 `client` 下 |
+
+只进入当前任务涉及的仓库。T3 沿用现有 P4 工作区，不主动读取 `Project-T3/AGENTS.md`。引擎和 Packages 按各自的 AGENTS.md 执行。已注入的指令继续生效。
+
+只加载当前动作需要的项目 Skill。同一会话复用未变的规则、工单摘要和证据，按缺口补查。先定位符号或时间段，再读相关源码和日志片段。
 
 在对应 Git 仓库运行 `git status --short --branch` 核对分支和已有改动。禁止 `git stash` 和 `git stash pop`。
 

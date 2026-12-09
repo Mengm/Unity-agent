@@ -99,10 +99,10 @@ python -B -X utf8 scripts/generate_agents.py --check
 
 | Skill | 用途 |
 |---|---|
-| [unity-engine-squad](unity-engine-squad/SKILL.md) | 设计和交付 Unity 新功能，协调架构评审、开发和验收。 |
-| [unity-bugfix-squad](unity-bugfix-squad/SKILL.md) | 复现、定位和修复逻辑、构建及渲染回归。 |
-| [unity-crash-squad](unity-crash-squad/SKILL.md) | 调查崩溃、卡死与 GPU Hang，协调修复和回归。 |
-| [unity-performance-squad](unity-performance-squad/SKILL.md) | 分析性能瓶颈、内存与长帧，验证优化收益。 |
+| [unity-engine-squad](unity-engine-squad/SKILL.md) | 设计和实现 Unity 新功能、接口改造及跨仓集成。 |
+| [unity-bugfix-squad](unity-bugfix-squad/SKILL.md) | 定位和修复功能、资源加载、编译打包及渲染错误。 |
+| [unity-crash-squad](unity-crash-squad/SKILL.md) | 分析和修复崩溃、卡死、死锁及 GPU Hang。 |
+| [unity-performance-squad](unity-performance-squad/SKILL.md) | 定位帧耗时、加载和内存瓶颈，验证优化收益。 |
 | [unity-source-research](unity-source-research/SKILL.md) | 调研源码、接口与备选方案，向调度者提供只读证据。 |
 | [unity-plan-review](unity-plan-review/SKILL.md) | 独立评审方案的可行性、影响和验收条件。 |
 | [unity-code-review](unity-code-review/SKILL.md) | 对照原始授权、验收条件及适用的获批方案审查 Git 或 P4 改动。 |

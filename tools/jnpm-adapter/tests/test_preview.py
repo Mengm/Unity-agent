@@ -93,7 +93,7 @@ class PreviewTests(unittest.TestCase):
 
     def test_cli_rejects_snapshot_and_wrong_mode(self):
         from main import main
-        for argv in (["--summary", "run"], ["dry-run", "pending.json"]):
+        for argv in (["--summary", "run"], ["dry-run", "snapshot.json"]):
             with patch.object(sys, "argv", ["main.py", *argv]), patch("sys.stderr"), \
                     patch("preview.readonly_call") as call, self.assertRaises(SystemExit):
                 main()
