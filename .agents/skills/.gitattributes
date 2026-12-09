@@ -1,4 +1,2 @@
-# Keep the installer checksums stable across Git checkouts.
 unity-*-squad/** text eol=lf
 unity-squad-core/** text eol=lf
-unity-engine-squad/assets/components.zip binary

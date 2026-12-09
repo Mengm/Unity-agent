@@ -17,7 +17,7 @@ class Clients(unittest.TestCase):
         for client in (".gemini", "antigravity"):
             agents = gen.ROOT / client / "agents"
             names = {p.stem for p in outputs if p.parent == agents}
-            self.assertEqual(names, set(roles) | (set(gen.squad_release.SPECIALISTS)
+            self.assertEqual(names, set(roles) | (set(gen.client_agents.SPECIALISTS)
                                                   if client == "antigravity" else set()))
             for name in names:
                 path = agents / (name + ".md")
@@ -26,15 +26,25 @@ class Clients(unittest.TestCase):
                 self.assertEqual(meta["model"], "inherit")
                 self.assertEqual(path.read_text(encoding="utf-8"), outputs[path])
                 if name in roles:
-                    for skill in roles[name][0]["skills"]:
+                    for skill in roles[name][0].get("skills", {}):
                         self.assertIn("- " + skill + "：", body)
                 elif client == "antigravity":
                     self.assertEqual(meta["commandExecutionPolicy"], "off")
                     self.assertNotIn("run_command", meta["tools"])
                     self.assertNotIn("skills", meta)
-                    for skill in gen.squad_release.SPECIALISTS[name]:
+                    for skill in gen.client_agents.SPECIALISTS[name]:
                         self.assertIn(skill, body)
-                self.assertIn(".agents/skills/<技能名>/", body)
+                if name not in roles or roles[name][0].get("skills"):
+                    self.assertIn(".agents/skills/<技能名>/", body)
+
+    def test_minimal_role_routes(self):
+        roles = gen.read_roles()
+        for name, (meta, body) in roles.items():
+            self.assertFalse(meta.get("skills") or meta.get("optional_skills"))
+            path = gen.ROOT / "bots" / (name + ".md")
+            self.assertEqual(path.read_text(encoding="utf8").split("\n\n", 1)[1].strip(), body)
+            for client in ("codex", "claude", "gemini", "antigravity"):
+                self.assertEqual(gen.instructions(meta, body, client, False), body)
 
 
 @unittest.skipUnless(os.name == "nt", "NTFS junctions")
@@ -78,17 +88,6 @@ class Junctions(unittest.TestCase):
         self.assertTrue(links.matches(aliases / "personal", self.a))
         self.assertEqual(len(list(self.home.glob("Unity-agent-links-*/**/rdc-cli"))), 4)
 
-    def test_acp_repository_and_portable_paths(self):
-        import sys
-        from _winapi import CreateJunction
-        with patch.object(sys, "path", [str(links.SKILLS / "unity-squad-core/scripts"), *sys.path]):
-            from runtime import acp_skills
-        self.assertEqual(acp_skills(self.home), self.home / "skills")
-        CreateJunction(str(links.ROOT / "antigravity/agents"), str(self.home / "agents"))
-        self.assertEqual(acp_skills(self.home), links.SKILLS)
-        for skill in gen.squad_release.ACP_FILES:
-            self.assertTrue((acp_skills(self.home) / skill / "SKILL.md").is_file())
-
     def test_adopt_repair_repeat(self):
         plan = list(links.inspect(self.home, self.pairs))
         self.assertEqual([p[2] for p in plan], [True, False])
@@ -98,20 +97,6 @@ class Junctions(unittest.TestCase):
         links.install(self.home, list(links.inspect(self.home, self.pairs)))
         self.assertTrue(links.matches(*self.pairs[1]))
         self.assertEqual(next(self.home.glob("Unity-agent-links-*/skills/*/local.txt")).read_text(), "keep")
-
-    def test_acp_line_endings_only(self):
-        import sys
-        sys.path.insert(0, str(links.SKILLS / "unity-engine-squad/scripts"))
-        try:
-            from setup import installed_file_matches
-        finally:
-            sys.path.pop(0)
-        links.install(self.home, list(links.inspect(self.home, self.pairs)))
-        name = "skills/codebase-design/SKILL.md"
-        raw = (self.home / name).read_bytes().replace(b"\r\n", b"\n")
-        self.assertTrue(installed_file_matches("agy", self.home, name, raw))
-        self.assertTrue(installed_file_matches("agy", self.home, name, raw.replace(b"\n", b"\r\n")))
-        self.assertFalse(installed_file_matches("agy", self.home, name, raw + b"changed"))
 
     def test_rollback(self):
         from _winapi import CreateJunction

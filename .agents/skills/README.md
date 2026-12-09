@@ -6,7 +6,7 @@
 
 | 类型 | 数量 |
 |---|---:|
-| [Unity 四队调度](#squads) | 7 |
+| [Unity 专业分工](#squads) | 7 |
 | [需求规划与任务执行](#planning) | 12 |
 | [架构设计与代码质量](#engineering) | 7 |
 | [Unity 构建发布与包体操作](#build) | 9 |
@@ -22,7 +22,7 @@ JNPM、Alfred 和 ADP 共用一份 Windows 用户加密配置。换机时参见 
 
 ## bytedcli 和 lark-cli 依赖
 
-目录联接只共享 Skill 文件。按任务安装所需的 CLI，并在运行 Agent 的机器上配置身份。仅做本地开发、分析或运行四队调度器时，无需预先登录这两个平台。
+目录联接只共享 Skill 文件。按任务安装所需的 CLI，并在运行 Agent 的机器上配置身份。仅做本地开发或分析时，无需预先登录这两个平台。
 
 | CLI | 哪些 Skill 会用到 | 何时需要 |
 |---|---|---|
@@ -61,7 +61,7 @@ lark-cli auth status --json --verify
 
 ## 四端安装与升级
 
-四端只向用户级目录联接以下 6 个 Skill。Codex 和 Gemini CLI 共用一处入口，Claude Code 和 Antigravity 各用一处，共 18 个 Skill 联接。另建 3 个内部依赖 `unity-squad-core` 联接，供四队共用，不新增可调用入口。
+四端只向用户级目录联接以下 6 个 Skill。Codex 和 Gemini CLI 共用一处入口，Claude Code 和 Antigravity 各用一处，共 18 个 Skill 联接。另建 3 个 `unity-squad-core` 共享说明联接。
 
 - 字节认证与代码托管用 `bytedance-auth`、`bytedance-codebase`。
 - Unity 四队用 `unity-bugfix-squad`、`unity-crash-squad`、`unity-engine-squad`、`unity-performance-squad`。
@@ -89,13 +89,13 @@ python -B -X utf8 scripts/generate_agents.py --check
 | Gemini CLI | `~/.gemini/agents` | `~/.agents/skills` |
 | Antigravity | `~/.gemini/config/agents` | `~/.gemini/config/skills` |
 
-四端从 [7 个通用角色](../agents/) 生成各自配置。Gemini CLI 和 Antigravity 默认继承会话模型。Antigravity 另外保留 [2 个只读 ACP 角色](../agents/antigravity/)，独立调研和评审仍使用原角色名。避免让 CC Switch 或其他安装器向相同入口同步副本。联接不会安装客户端、授予工具权限或配置登录态。
+四端从 [7 个通用角色](../agents/) 生成各自配置。Gemini CLI 和 Antigravity 默认继承会话模型。Antigravity 另外保留 [2 个只读专项角色](../agents/antigravity/)，独立调研和评审仍使用原角色名。避免让 CC Switch 或其他安装器向相同入口同步副本。联接不会安装客户端、授予工具权限或配置登录态。
 
-此处的四端安装适用于本地仓库。单独分发的四队 ZIP 仍只包含 Codex 和 Claude Code 的七个角色以及 Antigravity 的两项专项角色和五个对应 Skill。
+此处的四端安装适用于本地仓库。直接使用 Orca 时只需[配置本机 Bot](../../README.md)。
 
 <a id="squads"></a>
 
-## Unity 四队调度
+## Unity 专业分工
 
 | Skill | 用途 |
 |---|---|
@@ -107,7 +107,7 @@ python -B -X utf8 scripts/generate_agents.py --check
 | [unity-plan-review](unity-plan-review/SKILL.md) | 独立评审方案的可行性、影响和验收条件。 |
 | [unity-code-review](unity-code-review/SKILL.md) | 对照已批准方案审查 Git 或 P4 改动和工程规范。 |
 
-四队通过 Codex 主会话派工，七个角色由 [共享角色源码](../agents/) 生成。独立评审依赖 Antigravity ACP，单独分发见 [安装说明](unity-engine-squad/INSTALL.md)。
+四队共用 [Orca 原生协作说明](unity-squad-core/references/orca.md)。在 Orca 中直接向 Unity任务协调官提需求，按项目规则选用工具。
 
 <a id="planning"></a>
 

@@ -11,7 +11,6 @@ import tomllib
 
 import yaml
 
-import squad_release
 import client_agents
 
 
@@ -64,8 +63,6 @@ def read_roles():
                     raise ValueError(f"{client}: invalid model")
                 if settings["effort"] not in ("low", "medium", "high", "xhigh"):
                     raise ValueError(f"{client}: invalid effort")
-            if not meta["skills"]:
-                raise ValueError("missing skills")
             optional = meta.get("optional_skills", {})
             for key in ("skills", "optional_skills"):
                 rules = meta.get(key, {})
@@ -94,33 +91,20 @@ def read_roles():
     return roles
 
 
-def instructions(meta, body, client, user, portable):
-    # Claude's native skills field injects every listed workflow at startup.
-    # These routes are conditional, including capture, deployment and external writes.
-    if portable:
-        location = "共享技能按需单独安装，优先使用目标项目的技能或 `~/.agents/skills/<技能名>/`，缺少依赖时说明缺口。"
-    elif user:
-        location = f"共享技能目录为 `{SKILLS.as_posix()}/<技能名>/`。"
+def instructions(meta, body, client, user):
+    # Emit only declared routes. Project QA is discovered by the tester in the target workspace.
+    skills = meta.get("skills", {})
+    optional = meta.get("optional_skills", {})
+    if not skills and not optional:
+        return body
+    if user:
+        location = f"{SKILLS.as_posix()}/<技能名>/SKILL.md"
     else:
         project = "antigravity" if client == "antigravity" else f".{client}"
-        config = ".gemini/config" if client == "antigravity" else project
-        location = (
-            f"从本角色所在的 `{project}/agents` 真实目录向上两级定位 Unity-agent 仓库。"
-            f"跨项目时先解析 `~/{config}/agents` 的目录联接。"
-            "在该仓库的 `.agents/skills/<技能名>/` 读取技能。"
-        )
-    lines = [body, "", "## 按任务选择技能", ""]
-    if client == "claude":
-        lines.append("遵循当前项目的 CLAUDE.md 和适用的 AGENTS.md。用 Claude Code 可用的工具完成下列步骤。")
-    lines.extend([
-        "优先遵循目标项目指定的流程。根据实际输入选用下列技能，先读取对应 SKILL.md，再按需读取参考资料和脚本。",
-        location + "脚本相对技能目录定位，工作目录仍以目标项目为准。",
-        "遵守当前角色、阶段、技能启用状态及用户授权。仅按需采集、改动环境或对外发布。交付时注明实际技能、证据和未验证项。",
-        "",
-    ])
-    for name, condition in meta["skills"].items():
+        location = f"从 {project}/agents 真实目录向上两级，查 .agents/skills/<技能名>/SKILL.md"
+    lines = [body, "", f"按需读取技能（{location}），遵守项目规则和授权范围。"]
+    for name, condition in skills.items():
         lines.append(f"- {name}：{condition}")
-    optional = meta.get("optional_skills", {})
     if optional:
         lines.extend(["", "可选技能按安装情况使用，可在本机 ~/.codex/skills 下查找。缺失时说明证据缺口。", ""])
         for name, condition in optional.items():
@@ -128,15 +112,13 @@ def instructions(meta, body, client, user, portable):
     return "\n".join(lines)
 
 
-def render(meta, body, client, user, *, portable=False):
+def render(meta, body, client, user):
     name = meta["name"]
     marker = f"{MARKER}{name}.md"
     if client in ("gemini", "antigravity"):
         return client_agents.render(meta, body, client, marker, instructions)
     settings = meta[client]
-    if portable:
-        marker += "\n# Packaged by scripts/squad_release.py"
-    prompt = instructions(meta, body, client, user, portable)
+    prompt = instructions(meta, body, client, user)
     fields = {"name": name, "description": meta["description"], "model": settings["model"]}
     if client == "claude":
         fields["effort"] = settings["effort"]
@@ -153,6 +135,9 @@ def render(meta, body, client, user, *, portable=False):
 
 def outputs(roles, install_user):
     yield from client_agents.specialists(document)
+    for name, (meta, body) in roles.items():
+        title = meta["description"].split("。", 1)[0]
+        yield ROOT / "bots" / (name + ".md"), f"# {title}\n\n{body}\n"
     for client, base in (("gemini", ROOT / ".gemini"), ("antigravity", ROOT / "antigravity")):
         for name, (meta, body) in roles.items():
             yield base / "agents" / (name + ".md"), render(meta, body, client, False)
@@ -186,9 +171,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="Report missing or outdated output without writing")
     parser.add_argument("--install-user", action="store_true", help="Also generate Codex and Claude user copies. For four-client junctions use install_links.py")
-    parser.add_argument("--release", type=Path, help="Also build the portable four-squad ZIP at this path")
     args = parser.parse_args()
-    if args.release or args.check:
+    if args.check:
         from check_skill_paths import check
         errors = check(SKILLS)
         if errors:
@@ -203,16 +187,12 @@ def main():
             text = old.decode("utf-8-sig").replace("\r\n", "\n")
             if text == expected:
                 continue
-            if (path.stem not in squad_release.SPECIALISTS and not text.removeprefix("---\n").startswith(f"{MARKER}{path.stem}.md\n")):
+            if path.parent == ROOT / "bots":
+                if not text.startswith("# " + expected.splitlines()[0][2:] + "\n"):
+                    raise ValueError(f"Unmanaged Bot template: {path}")
+            elif path.stem not in client_agents.SPECIALISTS and not text.removeprefix("---\n").startswith(f"{MARKER}{path.stem}.md\n"):
                 raise ValueError(f"Unmanaged agent already exists: {path}")
         changes[path] = old, expected.encode("utf-8")
-    if args.release or (SKILLS / squad_release.ENGINE).exists():
-        for path, data in squad_release.outputs(SKILLS, roles, render, args.release):
-            if path.resolve() != path.absolute():
-                raise ValueError(f"Refusing to replace linked distribution: {path}")
-            old = path.read_bytes() if path.exists() else None
-            if old != data:
-                changes[path] = old, data
     if args.check and changes:
         for path in changes:
             print(f"Outdated or missing: {path}", file=sys.stderr)
@@ -233,7 +213,7 @@ def main():
                 else:
                     write_file(path, old)
         raise
-    print(f"Verified {len(roles)} roles for four clients and 2 Antigravity specialists. Updated {len(changes)} files.")
+    print(f"Verified {len(roles)} roles for Orca, four clients and 2 Antigravity specialists. Updated {len(changes)} files.")
     return 0
 
 
