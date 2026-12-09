@@ -105,7 +105,7 @@ python -B -X utf8 scripts/generate_agents.py --check
 | [unity-performance-squad](unity-performance-squad/SKILL.md) | 分析性能瓶颈、内存与长帧，验证优化收益。 |
 | [unity-source-research](unity-source-research/SKILL.md) | 调研源码、接口与备选方案，向调度者提供只读证据。 |
 | [unity-plan-review](unity-plan-review/SKILL.md) | 独立评审方案的可行性、影响和验收条件。 |
-| [unity-code-review](unity-code-review/SKILL.md) | 对照已批准方案审查 Git 或 P4 改动和工程规范。 |
+| [unity-code-review](unity-code-review/SKILL.md) | 对照原始授权、验收条件及适用的获批方案审查 Git 或 P4 改动。 |
 
 四队共用 [Orca 原生协作说明](unity-squad-core/references/orca.md)。在 Orca 中直接向 Unity任务协调官提需求，按项目规则选用工具。
 
