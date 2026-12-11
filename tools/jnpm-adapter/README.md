@@ -2,6 +2,8 @@
 
 Adapter 使用 Python 3.11+ 标准库。main.py dry-run 只读查询真实 JNPM，其余 main.py 命令只使用离线模拟队列。orca_sim.py 调用真实本机 Orca Bot，仅能发送内置的两道虚构算术题。once.py 是单独的真实单单入口，必须明确指定已核对的队首任务键，不回写工单。
 
+默认使用检出目录内的 `T3-FullStack`。如果 Orca 登记的是其他目录，在 `~/orca/jnpm-adapter/workspace.json` 将 `workspace` 设为其绝对路径，例如 `{"workspace":"F:/T3-FullStack"}`。真实工单查询和新投递的提示使用同一目录，已投递任务继续使用原提示恢复。
+
 ## 真实 JNPM 待投递队列预览
 
 在仓库根目录使用已配置项目 jnpm-cli 依赖和登录态的 Python 运行

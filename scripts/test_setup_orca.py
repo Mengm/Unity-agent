@@ -1,6 +1,8 @@
 """Offline setup tests. No real Bot, chat, or window is changed."""
+from pathlib import Path
+import tempfile
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import setup_orca as setup
 
@@ -33,14 +35,14 @@ class Local(setup.Orca):
 class Setup(unittest.TestCase):
     def setUp(self):
         self.app = Local()
-        self.roles = setup.templates()
+        self.roles = setup.templates(setup.DEFAULT_WORKSPACE, all_bots=False)
 
     def apply(self):
         return setup.provision(self.app, self.roles, True, lambda: self.app)
 
     def test_fresh_then_reuse(self):
         self.assertEqual(set(self.roles), set(setup.MEMBERS))
-        self.assertEqual(len(setup.templates(True)), 10)
+        self.assertEqual(len(setup.templates(setup.DEFAULT_WORKSPACE, all_bots=True)), 10)
         self.assertIn("T3-FullStack", self.roles[setup.HOST])
         self.assertNotIn("<T3-FullStack>", self.roles[setup.HOST])
         self.assertTrue(self.apply())
@@ -54,6 +56,32 @@ class Setup(unittest.TestCase):
         self.assertFalse(setup.provision(self.app, self.roles, desktop=factory))
         factory.assert_not_called()
         self.assertFalse(self.app.calls)
+
+    def test_cli_checks_full_roster_and_renders_workspace(self):
+        workspace = Path("custom workspace").resolve()
+        with patch.object(setup, "missing_workspace_entries", return_value=[]), \
+                patch.object(setup, "Orca", return_value=self.app), \
+                patch.object(setup, "provision", return_value=True) as provision:
+            self.assertEqual(setup.main(["--check", "--workspace", str(workspace)]), 0)
+            _, roles, apply = provision.call_args.args
+            self.assertFalse(apply)
+            self.assertEqual(len(roles), 10)
+            coordinator = roles[setup.COORDINATOR]
+            self.assertIn(workspace.as_posix(), coordinator)
+            self.assertIn(setup.ROOT.as_posix(), coordinator)
+            self.assertNotIn("<Unity-agent>", coordinator)
+
+    def test_incomplete_workspace_reports_gaps_before_apply(self):
+        with tempfile.TemporaryDirectory() as folder:
+            workspace = Path(folder)
+            (workspace / "AGENTS.md").touch()
+            self.assertIn("jnunity/.git", setup.missing_workspace_entries(workspace))
+            with patch.object(setup, "Orca") as orca:
+                self.assertEqual(setup.main(["--apply", "--workspace", folder]), 2)
+                orca.assert_not_called()
+            with patch.object(setup, "Orca", return_value=self.app), \
+                    patch.object(setup, "provision", return_value=True):
+                self.assertEqual(setup.main(["--check", "--workspace", folder]), 1)
 
     def test_resume_and_preserve_existing_soul(self):
         self.app.create_bot(setup.HOST, "personal")

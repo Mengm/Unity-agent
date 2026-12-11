@@ -4,8 +4,8 @@
 
 ## 本机配置
 
-1. 在 Orca 登录本机 Agent，添加现有的 [T3-FullStack](T3-FullStack/AGENTS.md) 文件夹，核实三仓联接。T3 使用项目现有的 P4 工作区。
-2. Windows 上按[自动配置](#orca-group)运行 `setup-codex-from-claude.bat --orca-all`，创建缺少的 Bot 和讨论群。只需要讨论群时用 `--orca`。已有 Bot 沿用原 SOUL.md 和记忆，升级职责时按下表手动合并模板并核对工作区绝对路径。Bot 主目录与项目目录分开。
+1. 在 Orca 登录本机 Agent，添加已配好三仓入口的 [T3-FullStack](T3-FullStack/AGENTS.md)。T3 使用项目现有的 P4 工作区。
+2. Windows 上用 [Orca 安装入口](#orca-group)先检查，再补齐 Bot 和讨论群。只需要讨论群时加 `--group-only`。已有 Bot 沿用原 SOUL.md 和记忆，升级职责时按下表手动合并模板并核对工作区绝对路径。Bot 主目录与项目目录分开。
 3. 在协调官的新聊天中试一张只读单。确认角色能访问目标项目、读到项目 Skill、直接回复原问题，并在完成后唤醒协调官。已有 Bot 需新开聊天核对新职责生效。
 
 | Bot | 工作 |
@@ -25,17 +25,19 @@
 
 ## Windows 自动配置 Bot 和 unity 技术讨论群
 
-保持桌面解锁，打开一个已登录的本机 Orca 主窗口，展开 Bots 侧栏，关闭弹窗并确认聊天默认智能体可用。在本仓库根目录的 PowerShell 中任选一条命令。
+在本仓库根目录的 PowerShell 中先运行检查。应用配置时保持桌面解锁，打开一个已登录的本机 Orca 主窗口，展开 Bots 侧栏，关闭弹窗并确认聊天默认智能体可用。
 
 ```powershell
-.\setup-codex-from-claude.bat --orca        # 补齐讨论群的三位 Bot，建群并指定主持人
-.\setup-codex-from-claude.bat --orca-all    # 补齐表中全部 Bot，讨论群仍只有三位成员
-.\setup-codex-from-claude.bat --orca-check  # 只读检查三位 Bot 和群成员会话，不操作桌面
+.\setup-orca.bat --check               # 盘点三仓入口、全部 Bot 和群成员会话
+.\setup-orca.bat --apply               # 补齐全部 Bot，建三人讨论群并核实默认回复人
+.\setup-orca.bat --apply --group-only  # 仅补齐讨论群所需的三位 Bot 并配置群组
 ```
 
-这些选项单独运行 [Orca setup](scripts/setup_orca.py)，不安装四端联接。无参数运行仍走原兼容安装。准备 Python 3.11+，有 uv 时创建流程自动使用隔离环境，否则先运行 `python -m pip install pywinauto==0.6.9 psutil`。非默认 CLI 路径可用 `python -B -X utf8 scripts/setup_orca.py --orca "路径\orca.exe" --apply`，直接调用 Python 时需先安装依赖。
+无参数运行等同于 `--check`，也可用 `--check --group-only` 缩小检查范围。[安装脚本](scripts/setup_orca.py)默认使用检出目录下的 `T3-FullStack`。使用已配好的其他目录时追加 `--workspace "工作区绝对路径"`，自定义 CLI 位置时追加 `--orca "路径\orca.exe"`。项目注册在 Orca 中完成。
 
-脚本按 Orca 1.4.298 的本机 CLI 和桌面控件编写。它从 `bots/` 读取名称和身份，填入本机工作区路径，使用 Orca 窗口创建缺项并回读成员和默认回复人。已有同名本机 Bot 会复用，不覆盖 SOUL.md。只读检查不验证默认回复人。运行期间请勿切换窗口、并发运行或操作表单。
+需要 Python 3.11+。使用 uv 时，应用配置所需依赖在隔离环境中加载。没有 uv 或直接调用 Python 脚本时，先运行 `python -m pip install pywinauto==0.6.9 psutil`。只读检查使用 Python 标准库。需要独立使用四端客户端时，参见[四端联接说明](.agents/skills/README.md#four-clients)。
+
+脚本按 Orca 1.4.298 的本机 CLI 和桌面控件编写。应用前检查三仓入口，再从 `bots/` 读取名称和身份，填入本机路径，使用 Orca 窗口创建缺项并回读成员和默认回复人。已有同名本机 Bot 会复用，不覆盖 SOUL.md。手动合并协调官模板时，将 `<Unity-agent>` 换成检出目录绝对路径。只读检查通过 CLI 核对成员会话，默认回复人由桌面步骤验证。运行期间请勿切换窗口、并发运行或操作表单。
 
 若发现重名、同名群成员不符、控件变化或提交结果不明，脚本会停止。先核对 Orca 中的实际结果，再用原命令重跑。成功退出码为 0，只读检查发现缺项为 1，执行出错为 2。脚本不会发送试聊消息或处理工单。
 

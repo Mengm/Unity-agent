@@ -94,10 +94,22 @@ class Bot(Protocol):
     def read(self, key: str, chat: str) -> Receipt | None: ...
 
 
+def workspace_root():
+    config = Path.home() / "orca" / "jnpm-adapter" / "workspace.json"
+    try:
+        data = json.loads(config.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return Path(__file__).resolve().parents[2] / "T3-FullStack"
+    workspace = Path(data["workspace"])
+    if not workspace.is_absolute():
+        raise ValueError(f"Expected an absolute T3 workspace in {config}")
+    return workspace
+
+
 def brief(key, issue, owner=None):
     scope = f"项目5029、类型19、待修复14、指派人ID {owner}" if owner else "当前账号的 T3 待修复 Bug"
     tag = f"JNPM-{issue}-{key}"
-    return (f"只读调查 T3 JNPM #{issue}，仅限本单。入口 C:/ForkFolder/Unity-agent/T3-FullStack。"
+    return (f"只读调查 T3 JNPM #{issue}，仅限本单。入口 {workspace_root().as_posix()}。"
             f"先用项目 issue-detail 核对{scope}。不符立即停止调查并说明原因。"
             "由协调官按自身配置从 Engine、Bugfix、Performance、Crash 四个 Skill 中按需选择，"
             "自主决定调查、协作、追加取证和复核方式，目标是定位根因并说明证据边界。"

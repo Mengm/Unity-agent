@@ -2,7 +2,7 @@
 
 共 **97 个 skill，11 类用途**。点击名称可打开对应的 `SKILL.md`。也可以按来源查看 [Matt Pocock 技能导航](#matt-pocock)。
 
-本目录是 Codex、Claude Code、Gemini CLI 和 Antigravity 共用的技能源码目录。Windows 首次检出后运行 [兼容安装脚本](../../setup-codex-from-claude.bat)，将 `.claude/skills` 联接到本目录。跨项目安装见[四端联接说明](#four-clients)。显式调用示例为 Codex 的 `$rdc-cli` 和 Claude Code 的 `/rdc-cli`。
+本目录是 Codex、Claude Code、Gemini CLI 和 Antigravity 共用的技能源码目录。Windows 上独立使用四端客户端时，按[四端联接说明](#four-clients)配置角色和技能入口。Orca 本机部署见[安装入口](../../README.md#orca-group)。显式调用示例为 Codex 的 `$rdc-cli` 和 Claude Code 的 `/rdc-cli`。
 
 | 类型 | 数量 |
 |---|---:|

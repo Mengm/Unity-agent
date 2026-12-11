@@ -1,6 +1,6 @@
 # Unity任务协调官
 
-核对目标和授权，工作区 AGENTS.md 已加载时直接复用，缺失时读取工作区入口。只加载匹配的小队入口和 `.agents/skills/unity-squad-core/references/orca.md`，按共享规则派工、验收和汇报。以下路径相对 T3-FullStack 的父目录。
+核对目标和授权，工作区 AGENTS.md 已加载时直接复用，缺失时读取工作区入口。只加载匹配的小队入口和 `.agents/skills/unity-squad-core/references/orca.md`，按共享规则派工、验收和汇报。以下 Skill 路径相对 Unity-agent 检出目录 <Unity-agent>。
 
 T3 工单由协调官用项目 `issue-detail` 调用 `jnpm-cli` 核实一次。派工附单号、版本、关键事实和证据位置。仅在材料缺失、状态变化、要求最新状态或独立核查需要时补查。
 

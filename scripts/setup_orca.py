@@ -1,4 +1,4 @@
-"""Provision the local Unity discussion group. Only --apply changes Orca."""
+"""Check or provision the local Unity Bots and discussion group."""
 import argparse
 from collections import Counter
 import json
@@ -11,13 +11,21 @@ import time
 
 
 ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_WORKSPACE = ROOT / "T3-FullStack"
 GROUP = "unity 技术讨论群"
 HOST = "unity技术讨论主持人"
+COORDINATOR = "Unity任务协调官"
 MEMBERS = (HOST, "方案架构师", "Unity开发工程师")
 
 
-def templates(all_bots=False):
-    workspace = (ROOT / "T3-FullStack").resolve(strict=True).as_posix()
+def missing_workspace_entries(workspace):
+    entries = ("AGENTS.md", "jnunity/.git", "jnunity-packages/.git",
+               "Project-T3/client/ProjectSettings/ProjectVersion.txt")
+    return [entry for entry in entries if not (workspace / entry).exists()]
+
+
+def templates(workspace, all_bots):
+    workspace_path = workspace.as_posix()
     result = {}
     for path in sorted((ROOT / "bots").glob("*.md")):
         title, _, body = path.read_text(encoding="utf-8-sig").partition("\n")
@@ -26,12 +34,16 @@ def templates(all_bots=False):
             continue
         if not title.startswith("# ") or not name or not body.strip() or name in result:
             raise ValueError(f"请检查 Bot 模板 {path}")
-        body = body.strip().replace("<T3-FullStack>", workspace)
-        if workspace not in body:
-            body += f"\n\n工作区 {workspace}。只用本机 Orca，按工作区入口选择项目工具。"
+        body = body.strip().replace("<T3-FullStack>", workspace_path)
+        if workspace_path not in body:
+            body += f"\n\n工作区 {workspace_path}。只用本机 Orca，按工作区入口选择项目工具。"
+        if name == COORDINATOR:
+            body = body.replace("<Unity-agent>", ROOT.as_posix())
         result[name] = body
     if not set(MEMBERS) <= result.keys():
         raise ValueError("讨论群成员模板缺失或名称已变更")
+    if all_bots and COORDINATOR not in result:
+        raise ValueError("Unity 任务协调官模板缺失或名称已变更")
     return result
 
 
@@ -231,17 +243,30 @@ class DesktopOrca:
             raise RuntimeError("当前群组已切换，无法确认结果")
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--orca", help="Path to orca.exe")
-    parser.add_argument("--all-bots", action="store_true", help="Include all repository Bot templates")
+    parser.add_argument("--workspace", type=Path, default=DEFAULT_WORKSPACE,
+                        help="T3 workspace directory, default: checkout's T3-FullStack")
+    scope = parser.add_mutually_exclusive_group()
+    scope.add_argument("--group-only", dest="all_bots", action="store_false",
+                       help="Include only the three discussion group members")
+    scope.add_argument("--all-bots", action="store_true", help="Include all repository Bot templates (default)")
+    parser.set_defaults(all_bots=True)
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--apply", action="store_true")
-    mode.add_argument("--check", action="store_true")
-    args = parser.parse_args()
+    mode.add_argument("--apply", action="store_true", help="Create missing Bots and configure the group")
+    mode.add_argument("--check", action="store_true", help="Report missing configuration without opening the desktop")
+    args = parser.parse_args(argv)
     try:
-        ok = provision(Orca(args.orca), templates(args.all_bots), args.apply)
-        return 0 if ok or not args.check else 1
+        workspace = args.workspace.resolve()
+        missing = missing_workspace_entries(workspace)
+        print("T3 工作区", workspace)
+        if missing:
+            print("缺少工作区入口", "、".join(missing))
+            if args.apply:
+                raise ValueError("请先补齐三仓入口或通过 --workspace 指定已配置的工作区")
+        ok = provision(Orca(args.orca), templates(workspace, args.all_bots), args.apply)
+        return int(args.check and (not ok or bool(missing)))
     except Exception as exc:
         print(f"Orca setup 停止。{exc}", file=sys.stderr)
         return 2

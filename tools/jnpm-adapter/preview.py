@@ -4,7 +4,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from adapter import Queue, number, transaction
+from adapter import Queue, number, transaction, workspace_root
 from connectors import search_issues
 
 ORDER = ("立刻", "紧急", "高", "普通", "低")
@@ -16,7 +16,7 @@ def readonly_call(argv):
             or (argv[1] == "searchIssues" and (len(argv) != 4 or argv[2] != "--args-json"))
             or (argv[1] != "searchIssues" and len(argv) != 2)):
         raise ValueError("unsupported JNPM read")
-    project = (Path(__file__).resolve().parents[2] / "T3-FullStack" / "Project-T3").resolve(strict=True)
+    project = (workspace_root() / "Project-T3").resolve(strict=True)
     cli = project / ".claude/skills/jnpm-cli/scripts/jnpm_cli.py"
     if not cli.is_file():
         raise ValueError("T3 jnpm-cli not found")
