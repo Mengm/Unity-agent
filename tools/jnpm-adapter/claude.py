@@ -49,7 +49,7 @@ class Loop:
 
     def start(self, limit=None, issue=None, retry=False, *, session=None):
         if session and limit != 1:
-            raise ValueError("a headless session owns exactly one issue")
+            raise ValueError("an external worker owns exactly one issue")
         if limit is not None:
             number(limit)
         snapshot = self.scan()
@@ -111,7 +111,7 @@ class Loop:
         rows = db.execute("""SELECT i.*,j.issue,j.generation,j.reverts,j.state,j.current,j.report,j.chat AS session
             FROM investigations i JOIN jobs j USING(key) WHERE batch=? ORDER BY position""",
                           (batch,)).fetchall()
-        # V2 may explicitly continue a settled V1 investigation. Preserve its historical view.
+        # Preserve archived V1 reports in databases with previously migrated investigations.
         if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='squad_imports'").fetchone():
             saved = dict(db.execute('SELECT task,report FROM squad_imports WHERE batch=?', (batch,)))
             return [dict(r, report=saved[r['key']], state='done') if r['key'] in saved else r for r in rows]

@@ -40,9 +40,9 @@
 |---|---|---|
 | [技能索引](../../.agents/skills/README.md)、[四队入口](../../bots/coordinator.md) | 领域分流、工具和项目能力发现 | 不按 Loop 复制工具，不全量加载技能库；是否可用以目标工作区为准 |
 | [Orca 共享规则](../../.agents/skills/unity-squad-core/references/orca.md)、[Claude Code 小队](../../.agents/skills/unity-squad/SKILL.md) | 按授权与风险分流、同候选评审与测试、失败返工 | 保留审批与独立性；抽出可共用的验收判定和失败分类，客户端继续各自派工 |
-| [JNPM 只读入口](../../.agents/skills/jnpm-loop/SKILL.md)、[调查方法](../../.agents/skills/unity-squad-core/references/investigation.md) | 冻结批次、按单查证、定向补查、独立复核、本地报告 | 作为调查试点；严格只读，不从工单自动切换到修复 |
+| [JNPM 只读入口](../../tools/jnpm-adapter/README.md)、[调查方法](../../.agents/skills/unity-squad-core/references/investigation.md) | 冻结批次、按单查证、定向补查、独立复核、本地报告 | 作为调查试点；严格只读，不从工单自动切换到修复 |
 | [调查策略](../../tools/jnpm-adapter/investigation.py)、[批次状态](../../tools/jnpm-adapter/claude.py) | 回执校验、有限迭代、轮次标识、SQLite 恢复 | 先原地增加回放测试。当前按证据字符串判新增；需验证改写措辞是否造成假进展 |
-| [单次独立执行草案](../../tools/jnpm-adapter/dispatcher.py)、[执行与回执检查](../../tools/jnpm-adapter/claude_worker.py) | 独立进程接一单，父进程校验身份、角色顺序与事件，再结算 | 与交互式逐轮记录分开测试；前者是整单回放校验和进程超时，不假定两者时钟语义相同 |
+| [旧版单次独立执行](../../tools/jnpm-adapter/legacy_dispatcher.py)、[执行与回执检查](../../tools/jnpm-adapter/claude_worker.py) | 独立进程接一单，父进程校验身份、角色顺序与事件，再结算 | 与交互式逐轮记录分开测试；前者是整单回放校验和进程超时，不假定两者时钟语义相同 |
 | [Orca JNPM Adapter](../../tools/jnpm-adapter/README.md) | 队列、关联会话、原线程回执、串行恢复 | 保留原协议与状态库。回执有效不表示根因已确认，两个入口不共享锁 |
 | [测试工程师](../../.agents/agents/unity_tester.md)、[代码评审](../../.agents/skills/unity-code-review/SKILL.md) | 核实实际版本、独立判断、对照差异和必测项 | 增加可检查的证据字段与身份验证器，不让程序代签专业意见 |
 
@@ -269,7 +269,7 @@ decide(task_snapshot, observed_event, host_capabilities, now)
 
 | 入口 | 第一阶段 | 后续接入约束 |
 |---|---|---|
-| Claude Code `/jnpm-loop` | 保持现有显式只读批次语义，用作调查回放基线 | 不启用后台调度，不从回执触发修复；主会话核实子任务结束 |
+| Orca `dispatcher.py bot run --limit N` | 冻结清单并串行只读调查，用作调查回放基线 | 不启用后台调度，不从回执触发修复；主会话核实子任务结束 |
 | Claude Code `/unity-squad` | 保持普通 Agent 派工，按需复用调查规则 | 不经 Orca 或 JNPM 队列；只在匹配任务时加载验证方法 |
 | Orca 协调官 | 保留本机 Bot、Worker、原聊天与原回执 | 先比较同一输入的判定，再接入验证结果；讨论群仍仅讨论 |
 | Codex、Gemini、Antigravity | 可先共享领域说明与离线用例 | 按客户端实际能力验证派工、独立性与恢复；不能确认的能力显式禁用，不模拟通过 |

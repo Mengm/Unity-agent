@@ -99,7 +99,6 @@ python -B -X utf8 scripts/generate_agents.py --check
 
 | Skill | 用途 |
 |---|---|
-| [jnpm-loop](jnpm-loop/SKILL.md) | Claude Code 项目专用；`/jnpm-loop scan` 预览、`/jnpm-loop run 3` 串行派发独立调查会话、`/jnpm-loop resolve ID` 发起单工单解决流程（初始只读）。 |
 | [unity-engine-squad](unity-engine-squad/SKILL.md) | 设计和实现 Unity 新功能、接口改造及跨仓集成。 |
 | [unity-bugfix-squad](unity-bugfix-squad/SKILL.md) | 定位和修复功能、资源加载、编译打包及渲染错误。 |
 | [unity-crash-squad](unity-crash-squad/SKILL.md) | 分析和修复崩溃、卡死、死锁及 GPU Hang。 |

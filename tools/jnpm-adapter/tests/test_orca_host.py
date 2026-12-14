@@ -7,11 +7,12 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from adapter import transaction
 from claude import Loop
 from orca_host import BOT, Host, identify, serial, await_final, DONE
 from unittest.mock import patch
 from test_preview import issue
-import sessions
+import dispatcher
 
 
 class LocalOrca:
@@ -108,8 +109,7 @@ class HostedTests(unittest.TestCase):
         other = Host(self.root, self.root, self.call)
         with self.assertRaisesRegex(ValueError,'occupied'):
             other.start('once',self.loop)
-        with self.assertRaisesRegex(ValueError,'in-flight'):
-            sessions.claim(self.loop,80002,'investigate',None,None)
+        self.assertEqual(1, len(self.call.chats))
         self.call.reply('verified',decision_ref='owner-1',candidate='hash',review='r1',tests='t1')
         self.call.state = 'working'
         self.assertEqual('running',other.collect(self.loop)['status'])
@@ -169,16 +169,30 @@ class HostedTests(unittest.TestCase):
         self.assertEqual('rejected',final['status'])
         self.assertEqual(1,len(self.call.chats))
 
-    def test_explicit_plan_transfer_preserves_key_and_blocks_original(self):
-        task = sessions.claim(self.loop,80001,'resolve_bug',None,None)
-        sessions.settle(self.loop,task,dict(status='needs_input',summary='original'))
-        with self.assertRaises(ValueError):
-            self.host.start('plan',self.loop,80001,from_attempt='stale')
-        with self.assertRaises(ValueError):
-            self.host.start('resolve',self.loop,80001,from_attempt=task['attempt_id'])
-        self.host.start('plan',self.loop,80001,from_attempt=task['attempt_id'])
-        self.assertEqual(task['task_key'],self.host.current()['job']['key'])
-        self.assertEqual('transferred',sessions.status(self.loop)[0]['status'])
+    def test_dispatcher_requires_bot_and_rejects_session_takeover(self):
+        with patch('sys.stderr'), patch('orca_host.workspace') as workspace:
+            for args in (['resolve', '--issue', '80001'], ['resume'], ['approve'],
+                         ['bot', 'plan', '--issue', '80001', '--from-attempt', '00000000-0000-0000-0000-000000000001']):
+                with self.subTest(args=args), self.assertRaises(SystemExit) as exc:
+                    dispatcher.main(args)
+                self.assertEqual(2, exc.exception.code)
+            workspace.assert_not_called()
+        with patch('orca_host.main') as hosted:
+            dispatcher.main(['bot', 'resolve', '--issue', '80001'])
+            hosted.assert_called_once_with(['resolve', '--issue', '80001'])
+
+    def test_existing_chat_cannot_be_claimed_even_after_stale_scan(self):
+        snapshot = self.loop.scan()
+        with transaction(self.loop.path) as db:
+            db.execute("UPDATE jobs SET chat='previous' WHERE issue=80001")
+        self.assertEqual([80002], [j['issue'] for j in self.loop.scan()['pending']])
+        with patch.object(self.loop, 'scan', return_value=snapshot), self.assertRaisesRegex(ValueError, 'already claimed'):
+            self.host.start('plan', self.loop, 80001)
+        self.assertIsNone(self.host.current())
+        self.assertFalse(self.call.chats)
+
+    def test_plan_confirmation_cannot_authorize_implementation(self):
+        self.host.start('plan',self.loop,80001)
         self.assertIn('只读方案验证',self.call.mails[0]['body'])
         self.call.reply('needs_approval',plan='方案')
         self.call.reply('verified',candidate='c',review='r',tests='t',decision_ref='owner')
@@ -187,8 +201,7 @@ class HostedTests(unittest.TestCase):
         self.call.mails.pop()
         self.call.reply('planned',decision_ref='owner')
         self.assertEqual('planned',self.host.collect(self.loop)['status'])
-        with self.assertRaises(ValueError):
-            sessions.claim(self.loop,80001,'resolve_bug',task['session_id'],None)
+        self.assertFalse(self.host.status()['occupied'])
 
     def test_live_mode_obeys_limit(self):
         self.call.outcomes=['investigated']

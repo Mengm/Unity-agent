@@ -134,21 +134,6 @@ def visible_report(session, run):
     return text
 
 
-def paused_job(loop, issue, attempt):
-    # An explicit, one-way handoff, not a new generation or a second active main session.
-    from sessions import latest, workspace_id
-    with transaction(loop.path) as db:
-        row = db.execute("SELECT * FROM jobs WHERE issue=? AND current=1 AND state='pending'", (issue,)).fetchone()
-        if not row or not row['chat']:
-            raise ValueError('no current paused session')
-        prior = latest(db, row['key'])
-        if (not prior or prior['id'] != attempt or prior['status'] != 'needs_input' or not prior['finished']
-                or prior['session'] != row['chat'] or json.loads(prior['workspace']) != workspace_id(loop)):
-            raise ValueError('expected the latest settled needs_input attempt in this workspace')
-        return dict(issue=issue, key=row['key'], generation=row['generation'], revertTimes=row['reverts'],
-                    source_session=row['chat'], source_attempt=attempt)
-
-
 class Host:
     def __init__(self, directory, root, call, name=BOT):
         directory.mkdir(parents=True, exist_ok=True)
@@ -180,19 +165,16 @@ class Host:
                     (run['revision'], json.dumps(run), run['tag'], old)).rowcount:
                 raise ValueError('concurrent collection; reread status')
 
-    def start(self, mode, loop=None, issue=None, key=None, *, from_attempt=None):
+    def start(self, mode, loop=None, issue=None, key=None):
         if self.current():
             raise ValueError('workspace occupied; collect existing handoff first')
         bot = identify(self.call, self.name, self.root)
         job = None
-        if from_attempt and (mode != 'plan' or not issue):
-            raise ValueError('only an explicit read-only plan may take over a paused investigation')
         if mode != 'demo':
             if mode not in ('once', 'plan', 'resolve') or loop.root != self.root:
                 raise ValueError('invalid task or workspace')
             jobs = loop.scan()['pending']
-            job = (paused_job(loop, issue, from_attempt) if from_attempt else
-                   next((j for j in jobs if issue is None or j['issue'] == issue), None))
+            job = next((j for j in jobs if issue is None or j['issue'] == issue), None)
             if not job:
                 if issue is not None:
                     raise ValueError('requested issue not pending')
@@ -200,8 +182,7 @@ class Host:
             if key and job['key'] != key:
                 raise ValueError('job generation changed')
             job = dict(issue=job['issue'], key=job['key'], generation=job['generation'],
-                       reverts=job['revertTimes'], owner=loop.owner, source_session=job.get('source_session'),
-                       source_attempt=from_attempt)
+                       reverts=job['revertTimes'], owner=loop.owner)
         tag = 'JNPM-' + (str(job['issue']) if job else 'DEMO') + '-' + uuid.uuid4().hex
         run = dict(tag=tag, mode=mode, job=job, workspace=str(self.root), bot=bot, name=self.name,
                    prompt=handoff(self.root, job, mode, tag), progress=[], chat=None, message=None,
@@ -213,15 +194,9 @@ class Host:
                 if db.execute("SELECT 1 FROM q.sqlite_master WHERE name='loop_batches'").fetchone() and db.execute(
                         'SELECT 1 FROM q.loop_batches WHERE finished=0').fetchone():
                     raise ValueError('old batch owns workspace')
-                if from_attempt:
-                    if not db.execute("""UPDATE q.squad_attempts SET status='transferred' WHERE id=? AND task=?
-                          AND session=? AND status='needs_input' AND finished IS NOT NULL AND rowid=(
-                          SELECT max(rowid) FROM q.squad_attempts WHERE task=?)""",
-                          (from_attempt, job['key'], job['source_session'], job['key'])).rowcount:
-                        raise ValueError('stale handoff; original session changed')
                 if not db.execute("""UPDATE q.jobs SET state='dispatching',chat=? WHERE key=?
-                         AND current=1 AND state='pending' AND chat IS ?""",
-                         (tag, job['key'], job['source_session'])).rowcount:
+                         AND current=1 AND state='pending' AND chat IS NULL""",
+                          (tag, job['key'])).rowcount:
                     raise ValueError('ticket already claimed or withdrawn')
             db.execute('INSERT INTO handoffs VALUES(?,1,0,?)', (tag, json.dumps(run)))
         title = 'JNPM-' + tag[-12:]
@@ -376,15 +351,12 @@ def main(argv):
     parser.add_argument('action', choices=['check', 'demo', 'once', 'run', 'serve', 'plan', 'resolve', 'collect', 'wait', 'status'])
     parser.add_argument('--limit', type=int)
     parser.add_argument('--interval', type=int, default=300)
-    parser.add_argument('--from-attempt', type=uuid.UUID, help='explicitly transfer a paused needs_input task to read-only plan')
     parser.add_argument('--timeout', type=int, default=1800)
     parser.add_argument('--bot', default=os.environ.get('JNPM_ORCA_BOT'))
     parser.add_argument('--issue', type=int)
     args = parser.parse_args(argv)
     if (args.action in ('run', 'serve')) != (args.limit is not None):
         parser.error('run and serve require --limit')
-    if args.from_attempt and args.action != 'plan':
-        parser.error('--from-attempt is only for plan')
     number(args.timeout)
     if args.issue is not None:
         number(args.issue)
@@ -426,6 +398,5 @@ def main(argv):
         if args.action == 'collect':
             return result
     else:
-        result = host.start(args.action, loop, args.issue,
-                            from_attempt=args.from_attempt.hex if args.from_attempt else None)
+        result = host.start(args.action, loop, args.issue)
     return await_final(host, loop, result, args.timeout, notify)
