@@ -16,8 +16,4 @@ description: 设计和实现 Unity 引擎、Packages 和 T3 的新功能、架�
 - 切包用 `switch-package-source`。核对实际加载的 Editor 和包版本，恢复或交接临时改动。
 - 架构调整、公共 API、跨仓接口或兼容性变更走复杂流程。
 
-## Orca 协作
-
-方案架构师主责，按需请性能或渲染专家核查。
-
-遵循[共享协作规则](../unity-squad-core/references/orca.md)。
+按[调查规则](../unity-squad-core/references/investigation.md)核实证据；实施前核对[授权与验收要求](../unity-squad-core/references/delivery.md)。

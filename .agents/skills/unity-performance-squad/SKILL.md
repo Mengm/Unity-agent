@@ -16,8 +16,4 @@ description: 使用 Profiler、UPR 等数据定位 Unity 卡顿、掉帧、加�
 - 针对瓶颈优化。对照基线核实设备、版本、场景和统计区间，条件可比时才量化收益。
 - 架构调整、画质取舍或内存与性能权衡走复杂流程。
 
-## Orca 协作
-
-性能分析工程师主查，涉及渲染时按需请渲染调查员协查。
-
-遵循[共享协作规则](../unity-squad-core/references/orca.md)。
+按[调查规则](../unity-squad-core/references/investigation.md)核实证据；实施前核对[授权与验收要求](../unity-squad-core/references/delivery.md)。

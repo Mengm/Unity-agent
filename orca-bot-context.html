@@ -48,12 +48,11 @@
   <dl class="notes" aria-label="随内容变化的开销">
     <div><dt>角色与记忆</dt><dd>SOUL：几十至几百 tokens；MEMORY：最多 200 行。</dd></div>
     <div><dt>跨聊天短摘</dt><dd>符合条件时，最近 48 小时最多 10 个其他聊天；最后回复各最多 150 字符。</dd></div>
-    <div><dt>群聊摘录</dt><dd>只发给被唤醒的 Bot；从最近 40 条记录取材，摘录最多 24,000 字符。</dd></div>
   </dl>
   <footer>固定区间是粗估，非 usage 实测。字符上限不是 token 上限。</footer>
   <details><summary>数据表与估算口径</summary>
     <table><thead><tr><th scope="col">场景</th><th scope="col">新增输入 tokens</th></tr></thead><tbody id="rows"></tbody></table>
-    <p>只对固定部分画比例图。普通聊天仅创建或添加 Bot，不改变当前会话。Bot 聊天的固定项是 Orca 通用规则与工具说明；角色、记忆、跨聊天和群聊摘录另计。</p>
+    <p>只对固定部分画比例图。普通聊天仅创建或添加 Bot，不改变当前会话。Bot 聊天的固定项是 Orca 通用规则与工具说明；角色、记忆和跨聊天短摘另计。</p>
   </details>
 </main>
 <script>

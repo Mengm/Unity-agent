@@ -17,8 +17,4 @@ description: 定位和修复 Unity 功能异常、逻辑回归、资源加载、
 - 给出最小修复方案和回归用例，验证原失败路径和相邻正常路径。
 - 跨模块修改走复杂流程。
 
-## Orca 协作
-
-功能问题由方案架构师主查，画面异常由渲染调查员主查。已授权的复现可交测试工程师并行执行。
-
-遵循[共享协作规则](../unity-squad-core/references/orca.md)。
+按[调查规则](../unity-squad-core/references/investigation.md)核实证据；实施前核对[授权与验收要求](../unity-squad-core/references/delivery.md)。

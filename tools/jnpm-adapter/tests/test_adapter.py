@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from adapter import Queue, Receipt, transaction
-from connectors import OrcaBot, search_issues
+from connectors import search_issues
 from mock_bot import MockBot
 
 SAMPLE = json.loads((ROOT / "sample.json").read_text(encoding="utf-8"))
@@ -191,32 +191,6 @@ Queue(sys.argv[1]).step(Crash(sys.argv[2]))
                 {"ok": True, "data": {"total": 3, "entities": batch}}])
             with self.assertRaises(ValueError):
                 search_issues(broken, 90000001, 2)
-
-    def test_orca_handoff_with_late_children_and_lost_response(self):
-        self.queue.scan(snapshot())
-        runner = Mock(side_effect=TimeoutError)
-        store = {}
-        bot = OrcaBot(runner, store.get)
-        self.assertEqual("blocked", self.queue.step(bot))
-        job = self.queue.jobs()[1]
-        key = job["key"]
-        argv = runner.call_args.args[0]
-        self.assertIn("bot:Unity任务协调官", argv)
-        self.assertIn(key, argv[argv.index("--subject")+1])
-        self.assertNotIn("99000001", " ".join(argv))
-        self.assertEqual("blocked", Queue(self.queue.path).step(bot))
-        with self.assertRaises(ValueError):
-            self.queue.step(self.bot)
-        store[key] = dict(key=key, issue=job["issue"], chat="fixture-chat",
-                          report="fixture",
-                          final=True, published=False, children_complete=True,
-                          children=["done", "running"])
-        self.assertEqual("reporting", self.queue.step(bot))
-        store[key]["children"][1] = "done"
-        self.assertEqual("reporting", self.queue.step(bot))
-        store[key]["published"] = True
-        self.assertEqual("done", self.queue.step(bot))
-        runner.assert_called_once()
 
 
 if __name__ == "__main__":

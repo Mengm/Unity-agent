@@ -150,9 +150,6 @@ def claude_reviewer():
 def outputs(roles, install_user):
     yield from client_agents.specialists(document)
     reviewer_name, reviewer = claude_reviewer()
-    for name, (meta, body) in roles.items():
-        title = meta["description"].split("。", 1)[0]
-        yield ROOT / "bots" / (name + ".md"), f"# {title}\n\n{body}\n"
     for client, base in (("gemini", ROOT / ".gemini"), ("antigravity", ROOT / "antigravity")):
         for name, (meta, body) in roles.items():
             yield base / "agents" / (name + ".md"), render(meta, body, client, False)
@@ -204,10 +201,7 @@ def main():
             text = old.decode("utf-8-sig").replace("\r\n", "\n")
             if text == expected:
                 continue
-            if path.parent == ROOT / "bots":
-                if not text.startswith("# " + expected.splitlines()[0][2:] + "\n"):
-                    raise ValueError(f"Unmanaged Bot template: {path}")
-            elif path.stem not in client_agents.SPECIALISTS:
+            if path.stem not in client_agents.SPECIALISTS:
                 marker = expected.removeprefix("---\n").split("\n", 1)[0]
                 if not marker.startswith(MARKER) or not text.removeprefix("---\n").startswith(marker + "\n"):
                     raise ValueError(f"Unmanaged agent already exists: {path}")

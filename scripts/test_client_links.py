@@ -2,6 +2,7 @@
 
 import os
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -65,10 +66,11 @@ class Clients(unittest.TestCase):
 
     def test_minimal_role_routes(self):
         roles = gen.read_roles()
-        for name, (meta, body) in roles.items():
+        outputs = dict(gen.outputs(roles, False))
+        self.assertEqual({path.parent.relative_to(gen.ROOT).as_posix() for path in outputs},
+                         {'.codex/agents', '.claude/agents', '.gemini/agents', 'antigravity/agents'})
+        for meta, body in roles.values():
             self.assertFalse(meta.get("skills") or meta.get("optional_skills"))
-            path = gen.ROOT / "bots" / (name + ".md")
-            self.assertEqual(path.read_text(encoding="utf8").split("\n\n", 1)[1].strip(), body)
             for client in ("codex", "claude", "gemini", "antigravity"):
                 self.assertEqual(gen.instructions(meta, body, client, False), body)
 
@@ -113,6 +115,55 @@ class Junctions(unittest.TestCase):
         self.assertTrue((aliases / ".system").is_dir())
         self.assertTrue(links.matches(aliases / "personal", self.a))
         self.assertEqual(len(list(self.home.glob("Unity-agent-links-*/**/rdc-cli"))), 4)
+
+    def test_setup_only_installs_claude_agents(self):
+        config = self.home / "Claude profile"
+        agents = config / "agents"
+        source = links.ROOT / ".claude/agents"
+        personal = config / "skills/personal/SKILL.md"
+        personal.parent.mkdir(parents=True)
+        personal.write_text("keep")
+        env = dict(os.environ, USERPROFILE=str(self.home), CLAUDE_CONFIG_DIR=str(config))
+
+        def setup(*args, expected=0):
+            result = subprocess.run([env['COMSPEC'], '/d', '/c', str(links.ROOT / 'setup.bat'), *args],
+                                    cwd=self.home, env=env, capture_output=True, timeout=30)
+            self.assertEqual(result.returncode, expected, (result.stdout, result.stderr))
+
+        try:
+            setup()
+            setup('--check', expected=1)
+            setup('--apply', '--adopt', expected=2)
+            self.assertFalse(os.path.lexists(agents))
+            setup('--apply')
+            setup('--check')
+            setup('--apply')
+            self.assertTrue(links.matches(agents, source))
+            self.assertEqual({p.stem for p in agents.glob('*.md')}, gen.ROLES | {'unity_reviewer'})
+            self.assertEqual(personal.read_text(), 'keep')
+            self.assertFalse((self.home / '.codex').exists())
+            self.assertFalse((self.home / '.gemini').exists())
+        finally:
+            if links.matches(agents, source):
+                agents.rmdir()
+
+    @patch.dict(os.environ, CLAUDE_CONFIG_DIR='')
+    def test_claude_only_never_adopts_or_archives(self):
+        agents = self.home / '.claude/agents'
+        agents.mkdir(parents=True)
+        existing = agents / 'unity_architect.md'
+        existing.write_text('custom')
+        with patch.object(Path, 'home', return_value=self.home), patch.object(links, 'obsolete', side_effect=AssertionError):
+            with self.assertRaisesRegex(ValueError, 'left unchanged'):
+                links.main(['--claude-agents', '--install'])
+        self.assertEqual(existing.read_text(), 'custom')
+        self.assertFalse(links.linked(agents))
+
+    def test_claude_only_rejects_incomplete_roster(self):
+        source = self.home / 'checkout/.claude/agents'
+        source.mkdir(parents=True)
+        with patch.object(links, 'ROOT', self.home / 'checkout'), self.assertRaisesRegex(ValueError, 'outdated role'):
+            links.claude_agents(self.home)
 
     def test_adopt_repair_repeat(self):
         plan = list(links.inspect(self.home, self.pairs))

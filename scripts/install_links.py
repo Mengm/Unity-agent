@@ -35,6 +35,29 @@ def skill_dirs(home):
     return home / ".agents/skills", claude / "skills", gemini / "config/skills"
 
 
+def claude_agents(home):
+    """Link only the verified Claude roster, never the project or user skill directories."""
+    import generate_agents as gen
+
+    source = ROOT / ".claude/agents"
+    expected = {name + ".md": gen.render(meta, body, "claude", False)
+                for name, (meta, body) in gen.read_roles().items()}
+    reviewer, text = gen.claude_reviewer()
+    expected[reviewer] = text
+    if not source.is_dir() or source.resolve() != source:
+        raise ValueError(f"Missing or redirected Claude agents: {source}")
+    extra = {entry.name for entry in source.iterdir()} - expected.keys()
+    if extra:
+        raise ValueError(f"Unexpected files in Claude agent directory: {sorted(extra)}")
+    for name, content in expected.items():
+        path = source / name
+        if linked(path) or not path.is_file() or path.read_text(encoding="utf-8-sig") != content:
+            raise ValueError(f"Missing or outdated role: {path}. Run scripts/generate_agents.py first.")
+    _, claude, _ = clients(home)
+    print(f"Verified {len(expected)} project roles in {source}. Target: {claude / 'agents'}")
+    return [(claude / "agents", source)]
+
+
 def layout(home):
     codex, claude, gemini = clients(home)
     for client, dest in ((".codex", codex), (".claude", claude), (".gemini", gemini),
@@ -43,7 +66,7 @@ def layout(home):
     yield ROOT / ".claude/skills", SKILLS
     # Shared Markdown referenced by the four optional role guides.
     dependency = SKILLS / "unity-squad-core"
-    if not (dependency / "references/orca.md").is_file():
+    if not all((dependency / "references" / name).is_file() for name in ("investigation.md", "delivery.md")):
         raise ValueError("Missing unity-squad-core")
     for dest in skill_dirs(home):
         yield dest / dependency.name, dependency
@@ -141,20 +164,23 @@ def install(home, plan, retire=()):
         print("Backups:", backup)
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     modes = parser.add_mutually_exclusive_group(required=True)
     modes.add_argument("--check", action="store_true")
     modes.add_argument("--dry-run", action="store_true")
     modes.add_argument("--install", "--repair", action="store_true")
+    parser.add_argument("--claude-agents", action="store_true", help="Only link the Claude Code custom agents")
     parser.add_argument("--adopt", action="store_true", help="Back up reviewed conflicts before linking")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if os.name != "nt":
         parser.error("Windows junctions require Windows")
+    if args.claude_agents and args.adopt:
+        parser.error("Claude-only setup does not replace existing directories")
     home = Path.home().resolve()
-    pairs = list(layout(home))
+    pairs = claude_agents(home) if args.claude_agents else list(layout(home))
     plan = list(inspect(home, pairs))
-    retire = list(obsolete(home, pairs))
+    retire = [] if args.claude_agents else list(obsolete(home, pairs))
     conflicts = [dst for dst, _, exists in plan if exists]
     print(f"{len(pairs)} junctions, {len(plan)} to change, {len(conflicts)} conflicts, {len(retire)} to archive")
     if not args.install:
@@ -163,12 +189,14 @@ def main():
         for dst, src in retire:
             print("Archive", dst, "->", src)
         return int(args.check and bool(plan or retire))
+    if conflicts and args.claude_agents:
+        raise ValueError(f"Existing Claude agents left unchanged. Review and back up {conflicts[0]} first.")
     if conflicts and not args.adopt:
         raise ValueError("Review --dry-run before using --adopt: " + ", ".join(map(str, conflicts)))
     install(home, plan, retire)
-    if list(inspect(home, pairs)) or list(obsolete(home, pairs)):
+    if list(inspect(home, pairs)) or (not args.claude_agents and list(obsolete(home, pairs))):
         raise ValueError("Post-install verification failed")
-    print("Verified all four clients.")
+    print("Verified Claude Code agent junction." if args.claude_agents else "Verified all four clients.")
     return 0
 
 

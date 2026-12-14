@@ -2,7 +2,7 @@
 
 共 **99 个 skill，11 类用途**。点击名称可打开对应的 `SKILL.md`。也可以按来源查看 [Matt Pocock 技能导航](#matt-pocock)。
 
-本目录是 Codex、Claude Code、Gemini CLI 和 Antigravity 共用的技能源码目录。Windows 上独立使用四端客户端时，按[四端联接说明](#four-clients)配置角色和技能入口。Orca 本机部署见[安装入口](../../README.md#orca-group)。显式调用示例为 Codex 的 `$rdc-cli` 和 Claude Code 的 `/rdc-cli`。
+本目录是 Codex、Claude Code、Gemini CLI 和 Antigravity 共用的技能源码目录。Windows 上独立使用四端客户端时，按[四端联接说明](#four-clients)配置角色和技能入口。JNPM 单 Bot 部署见[适配器说明](../../tools/jnpm-adapter/README.md)。显式调用示例为 Codex 的 `$rdc-cli` 和 Claude Code 的 `/rdc-cli`。
 
 | 类型 | 数量 |
 |---|---:|
@@ -61,6 +61,8 @@ lark-cli auth status --json --verify
 
 ## 四端安装与升级
 
+**只安装 Claude Code 角色**：在 Windows 仓库根目录先运行 `.\setup.bat` 预览，确认后执行 `.\setup.bat --apply` 和 `.\setup.bat --check`。这三个命令分别对应 `scripts/install_links.py --claude-agents` 的 `--dry-run`、`--install` 和 `--check`。仅检查并联接 8 个角色，不扫描、安装或归档技能，不替换现有角色目录。详见[安装入口](../../README.md)。以下全量步骤仅供需要四端联接时使用。
+
 四端只向用户级目录联接以下 6 个 Skill。Codex 和 Gemini CLI 共用一处入口，Claude Code 和 Antigravity 各用一处，共 18 个 Skill 联接。另建 3 个 `unity-squad-core` 共享说明联接。
 
 - 字节认证与代码托管用 `bytedance-auth`、`bytedance-codebase`。
@@ -91,7 +93,7 @@ python -B -X utf8 scripts/generate_agents.py --check
 
 四端从 [7 个通用角色](../agents/) 生成各自配置。Gemini CLI 和 Antigravity 默认继承会话模型。Antigravity 另外保留 [2 个只读专项角色](../agents/antigravity/)，独立调研和评审仍使用原角色名。避免让 CC Switch 或其他安装器向相同入口同步副本。联接不会安装客户端、授予工具权限或配置登录态。
 
-此处的四端安装适用于本地仓库。直接使用 Orca 时只需[配置本机 Bot](../../README.md)。
+这里的联接只配置客户端角色和技能，不创建或修改 Orca Bot。
 
 <a id="squads"></a>
 
@@ -108,7 +110,7 @@ python -B -X utf8 scripts/generate_agents.py --check
 | [unity-code-review](unity-code-review/SKILL.md) | 对照原始授权、验收条件及适用的获批方案审查 Git 或 P4 改动。 |
 | [unity-squad](unity-squad/SKILL.md) | Claude Code 项目专用；在 Unity-agent 根目录显式调用 `/unity-squad`，用普通 Agent 协调调查、审批和验收，不加入用户级联接。 |
 
-四队在 Orca 中共用 [Orca 原生协作说明](unity-squad-core/references/orca.md)。在 Orca 中直接向 Unity任务协调官提需求，按项目规则选用工具。
+四队共用[调查规则](unity-squad-core/references/investigation.md)与[授权及验收要求](unity-squad-core/references/delivery.md)。
 
 <a id="planning"></a>
 

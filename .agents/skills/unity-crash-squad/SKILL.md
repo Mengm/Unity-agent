@@ -16,8 +16,4 @@ description: 分析和修复 Unity Editor、Player 崩溃、卡死、死锁、GP
 - 涉及生命周期、并发、内存安全或 GPU Hang 的修复走高风险流程。
 - 复验原触发条件和相邻的正常生命周期。
 
-## Orca 协作
-
-崩溃分析工程师主查，按证据请渲染或性能专家协查。
-
-遵循[共享协作规则](../unity-squad-core/references/orca.md)。
+按[调查规则](../unity-squad-core/references/investigation.md)核实证据；实施前核对[授权与验收要求](../unity-squad-core/references/delivery.md)。

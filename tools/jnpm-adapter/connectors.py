@@ -1,11 +1,7 @@
-"""JNPM/Orca boundary. Callers supply their own CLI transport and trusted receipt store.
-
-The real JNPM preview has no Orca transport. Each runner takes an argv list
-(without executable) and returns the decoded --json response.
-"""
+"""Read complete JNPM snapshots using the supplied CLI transport."""
 import json
 
-from adapter import Receipt, number, parse
+from adapter import number, parse
 
 
 def search_issues(call, owner, revision, *, ranks=None):
@@ -54,37 +50,3 @@ def search_issues(call, owner, revision, *, ranks=None):
             return snapshot
         if not batch:
             raise ValueError("incomplete JNPM query")
-
-
-class OrcaBot:
-    """Single handoff with read-only reconciliation. Never infer success from a turn."""
-    channel = "orca"
-
-    def __init__(self, call, lookup):
-        self.call = call
-        self.lookup = lookup
-
-    def send(self, key, issue, prompt):
-        # This is the sole creation path. The queue already persisted the key before entering.
-        self.call(["orchestration", "send", "--environment", "local",
-                   "--to", "bot:Unity任务协调官", "--chat", "new", "--type", "handoff",
-                   "--subject", f"JNPM-{issue}-{key}", "--body", prompt, "--json"])
-        return decode_receipt(self.lookup(key))
-
-    def recover(self, key, issue, prompt):
-        return decode_receipt(self.lookup(key))
-
-    def read(self, key, chat):
-        return decode_receipt(self.lookup(key))
-
-
-def decode_receipt(data):
-    """Translate a trusted coordinator/child audit snapshot, not arbitrary chat prose."""
-    if data is None:
-        return None
-    children = data.get("children")
-    settled = (data.get("final") is True and data.get("published") is True
-               and data.get("children_complete") is True
-               and isinstance(children, list) and all(s == "done" for s in children))
-    return Receipt(data["key"], number(data["issue"]), data["chat"],
-                   data.get("report", ""), settled)

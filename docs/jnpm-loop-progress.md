@@ -6,7 +6,7 @@
 
 ## 目前怎么运行
 
-主入口是**一个本机 Orca Claude Code Bot、一个现有 T3 工作区、一单一个独立 Chat**。Python 查单、去重、派发、收件和维护串行占用；Claude Code 主会话按 [Unity Squad](../.agents/skills/unity-squad/SKILL.md) 选择原生子代理、组织调查和评审。不需要多 Bot 群，也不创建工作树。等待决策、回执不完整或执行状态不明时，不派下一单。
+主入口是**一个本机 Orca Claude Code Bot、一个现有 T3 工作区、一单一个独立 Chat**。Python 查单、去重、派发、收件和维护串行占用；Claude Code 主会话按 [Unity Squad](../.agents/skills/unity-squad/SKILL.md) 选择原生子代理、组织调查和评审。不创建工作树。等待决策、回执不完整或执行状态不明时，不派下一单。
 
 | 使用场景 | 入口与边界 |
 |---|---|

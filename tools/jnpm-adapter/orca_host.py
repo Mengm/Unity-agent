@@ -5,20 +5,47 @@ import os
 from pathlib import Path
 import re
 import shutil
+import subprocess
 import time
 import uuid
 
 from adapter import number, transaction
 from claude import Loop, workspace
-from orca_sim import LocalCLI, Mailbox
 from preview import readonly_call
-from receipts import PREFIX, single, unique_object
 
 ROOT = Path(__file__).resolve().parents[2]
 RULES = ROOT / '.agents/skills/unity-squad/references/orca-host.md'
+PREFIX = 'orca_session_id:'
 BOT = 'Unity工程协调官'
 DONE = {'investigated', 'planned', 'verified', 'rejected', 'cancelled'}
 PAUSED = {'needs_input', 'needs_approval', 'blocked'}
+
+
+class LocalCLI:
+    def __init__(self, exe):
+        self.exe = exe
+
+    def __call__(self, *args):
+        result = subprocess.run([self.exe, *args, "--environment", "local", "--json"],
+                                capture_output=True, encoding="utf-8", timeout=40)
+        response = json.loads(result.stdout)
+        if result.returncode or response.get("ok") is not True:
+            raise RuntimeError(f"Orca {args[:2]} request={response.get('id')} "
+                               f"{response.get('error', {}).get('message', 'failed')}")
+        return response["result"]
+
+
+def single(rows, label):
+    if len(rows) > 1:
+        raise ValueError("ambiguous " + label)
+    return rows[0] if rows else None
+
+
+def unique_object(pairs):
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError("duplicate final field")
+    return result
 
 
 def identify(call, name, root):
@@ -314,7 +341,9 @@ def await_final(host, loop, result, timeout, notify=None):
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             return dict(result, timed_out=True, occupied=True)
-        mail = Mailbox(host.call, current['sender']).wait(min(20, remaining))
+        # Wait for a notification without consuming messages; collect() verifies the thread.
+        mail = host.call('orchestration', 'check', '--terminal', current['sender'], '--peek', '--wait',
+                         '--timeout-ms', str(max(1, int(min(20, remaining) * 1000))))['messages']
         # Peek leaves earlier approval replies unread. Avoid spinning on those while the owner decides.
         ids = {m['id'] for m in mail}
         if ids and not ids - seen:

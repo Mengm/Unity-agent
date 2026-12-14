@@ -38,12 +38,12 @@
 
 | 当前资产 | 已有能力 | 本方案的处理 |
 |---|---|---|
-| [技能索引](../../.agents/skills/README.md)、[四队入口](../../bots/coordinator.md) | 领域分流、工具和项目能力发现 | 不按 Loop 复制工具，不全量加载技能库；是否可用以目标工作区为准 |
-| [Orca 共享规则](../../.agents/skills/unity-squad-core/references/orca.md)、[Claude Code 小队](../../.agents/skills/unity-squad/SKILL.md) | 按授权与风险分流、同候选评审与测试、失败返工 | 保留审批与独立性；抽出可共用的验收判定和失败分类，客户端继续各自派工 |
+| [技能索引](../../.agents/skills/README.md)、[四队入口](../../.agents/skills/unity-squad/SKILL.md) | 领域分流、工具和项目能力发现 | 不按 Loop 复制工具，不全量加载技能库；是否可用以目标工作区为准 |
+| [授权与验收](../../.agents/skills/unity-squad-core/references/delivery.md)、[Claude Code 小队](../../.agents/skills/unity-squad/SKILL.md) | 按授权与风险分流、同候选评审与测试、失败返工 | 保留审批与独立性；抽出可共用的验收判定和失败分类，客户端继续各自派工 |
 | [JNPM 只读入口](../../tools/jnpm-adapter/README.md)、[调查方法](../../.agents/skills/unity-squad-core/references/investigation.md) | 冻结批次、按单查证、定向补查、独立复核、本地报告 | 作为调查试点；严格只读，不从工单自动切换到修复 |
 | [调查策略](../../tools/jnpm-adapter/investigation.py)、[批次状态](../../tools/jnpm-adapter/claude.py) | 回执校验、有限迭代、轮次标识、SQLite 恢复 | 先原地增加回放测试。当前按证据字符串判新增；需验证改写措辞是否造成假进展 |
 | [旧版单次独立执行](../../tools/jnpm-adapter/legacy_dispatcher.py)、[执行与回执检查](../../tools/jnpm-adapter/claude_worker.py) | 独立进程接一单，父进程校验身份、角色顺序与事件，再结算 | 与交互式逐轮记录分开测试；前者是整单回放校验和进程超时，不假定两者时钟语义相同 |
-| [Orca JNPM Adapter](../../tools/jnpm-adapter/README.md) | 队列、关联会话、原线程回执、串行恢复 | 保留原协议与状态库。回执有效不表示根因已确认，两个入口不共享锁 |
+| [Orca JNPM Adapter](../../tools/jnpm-adapter/README.md) | 队列、单工单 Chat、原线程回执、串行恢复 | 机器回执和聊天报告都要核实。调查完成不表示根因已确认 |
 | [测试工程师](../../.agents/agents/unity_tester.md)、[代码评审](../../.agents/skills/unity-code-review/SKILL.md) | 核实实际版本、独立判断、对照差异和必测项 | 增加可检查的证据字段与身份验证器，不让程序代签专业意见 |
 
 本次只核对了仓库文件和本机历史。当前检出下的 [T3 三仓入口](../../T3-FullStack/AGENTS.md) 未见可供实际验证的完整项目内容。未核实项目构建清单、设备查询能力或真实导出命令。接入时先做能力盘点；缺少可信来源就报告缺口，不猜命令、不切换到另一个检出。
@@ -263,7 +263,7 @@ decide(task_snapshot, observed_event, host_capabilities, now)
 5. 执行已结束且结果可找回，继续原轮次结算；确认停止且无结果，才允许按宿主协议轮换轮次。外部副作用不明时必须先核对实际结果，不以新 ID 规避对账。
 6. 先提交结果与下一决策，再导出报告。导出失败只重建报告。恢复后预算沿用，授权和身份重新核实。
 
-**互斥边界**：本机索引只能约束参与同一协议的执行者。旧 Orca、Claude 独立入口和人工操作可能同时存在。试点同一工作区只允许一个写入协调者；发现另一构建、设备操作或 P4 写入未结束就等待或阻塞。超时不等于释放资源。禁止用清空队列、切换数据库、重置仓库或覆盖用户现场解决冲突。
+**互斥边界**：本机索引只能约束参与同一协议的执行者。单 Bot、Claude 独立入口和人工操作可能同时存在。试点同一工作区只允许一个写入协调者；发现另一构建、设备操作或 P4 写入未结束就等待或阻塞。超时不等于释放资源。禁止用清空队列、切换数据库、重置仓库或覆盖用户现场解决冲突。
 
 ## 8. 接入方式与代码落点
 
@@ -271,7 +271,7 @@ decide(task_snapshot, observed_event, host_capabilities, now)
 |---|---|---|
 | Orca `dispatcher.py bot run --limit N` | 冻结清单并串行只读调查，用作调查回放基线 | 不启用后台调度，不从回执触发修复；主会话核实子任务结束 |
 | Claude Code `/unity-squad` | 保持普通 Agent 派工，按需复用调查规则 | 不经 Orca 或 JNPM 队列；只在匹配任务时加载验证方法 |
-| Orca 协调官 | 保留本机 Bot、Worker、原聊天与原回执 | 先比较同一输入的判定，再接入验证结果；讨论群仍仅讨论 |
+| Orca 单 Bot | 同一工单 Chat 内用原生子代理，保留原线程回执 | 核对真人决策、机器回执和用户可见报告 |
 | Codex、Gemini、Antigravity | 可先共享领域说明与离线用例 | 按客户端实际能力验证派工、独立性与恢复；不能确认的能力显式禁用，不模拟通过 |
 
 ### 拟议变更顺序
@@ -283,7 +283,7 @@ decide(task_snapshot, observed_event, host_capabilities, now)
 | `.agents/skills/unity-squad-core/references/validation.md` | 验证试点 | 定义候选、运行、必测项及失败返回规则，不含客户端派工命令 |
 | `tools/unity_loop/` | 有可复用验证器时 | 先建 `identity.py`、`acceptance.py` 和离线测试，仅解析本地材料、输出判定。第二个调用方出现后再抽共享调查策略 |
 | 项目级构建与 QA 工具 | 真实工作区完成盘点且另获授权后 | 优先读取已有清单；缺什么才补什么。工程特有采集留在工程，通用规则不硬编码路径 |
-| `.agents/skills/unity-squad/`、`bots/coordinator.md`、四队入口 | 试点通过后 | 链接公共规则，保留客户端限制；只改需要接入的入口，不复制整套说明 |
+| `.agents/skills/unity-squad/`、`bots/claude/unity_coordinator.md`、四队入口 | 试点通过后 | 链接公共规则，保留客户端限制；只改需要接入的入口，不复制整套说明 |
 | 通用任务索引和恢复模块 | 跨会话需求经验证后 | 再决定是否落 SQLite；任务来源保持单一，状态格式带版本 |
 
 不直接修改生成角色文件。确需修改通用角色时按 [仓库约定](../../AGENTS.md) 修改角色源文件并生成、校验；新增真正的 Skill 才更新技能索引。公共参考文档或纯函数不必分别包装成 Skill。项目路径从参数、配置或环境变量获取，工具从自身位置定位资源。
