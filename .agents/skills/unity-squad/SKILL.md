@@ -11,6 +11,8 @@ disable-model-invocation: true
 
 **One task, one main session.** 主会话负责单个任务从调查到交付。Python 只派单、恢复和收件，不选择专家、不决定返工。仅由外部单工单执行器启动时遵循[阶段回执协议](references/session.md)。直接使用 `/unity-squad` 不依赖队列、回执格式或外部服务。
 
+**持续执行。** After each result, compare it with the original goal and take the next authorized step without waiting for a “continue” prompt. A finding, patch or successful build is not completion unless it satisfies the request. Stop when the goal is met, the user asks to stop, a required decision or approval is pending, a limit is reached, or no safe authorized step remains. If blocked, state what is missing and what would unblock the task.
+
 ## 接单与选队
 
 1. 核对原请求、授权和交付目标。没有任务时问用户本次要做什么，不派工。先定位此 Skill 的真实源码目录，以其上三级定位 Unity-agent；项目路径用用户指定工作区，未指定的 T3 任务以该检出下 [T3-FullStack](../../../T3-FullStack/AGENTS.md) 为入口。只解析所需入口，检查目标仓库、Git 状态或实际 P4 工作区；缺失、身份不符或规则冲突时说明阻塞，不换另一个检出兜底。未涉及 T3 则不检查三仓。
