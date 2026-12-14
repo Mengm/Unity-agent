@@ -1,12 +1,12 @@
 # Skill 分类索引
 
-共 **97 个 skill，11 类用途**。点击名称可打开对应的 `SKILL.md`。也可以按来源查看 [Matt Pocock 技能导航](#matt-pocock)。
+共 **99 个 skill，11 类用途**。点击名称可打开对应的 `SKILL.md`。也可以按来源查看 [Matt Pocock 技能导航](#matt-pocock)。
 
 本目录是 Codex、Claude Code、Gemini CLI 和 Antigravity 共用的技能源码目录。Windows 上独立使用四端客户端时，按[四端联接说明](#four-clients)配置角色和技能入口。Orca 本机部署见[安装入口](../../README.md#orca-group)。显式调用示例为 Codex 的 `$rdc-cli` 和 Claude Code 的 `/rdc-cli`。
 
 | 类型 | 数量 |
 |---|---:|
-| [Unity 专业分工](#squads) | 7 |
+| [Unity 专业分工](#squads) | 9 |
 | [需求规划与任务执行](#planning) | 12 |
 | [架构设计与代码质量](#engineering) | 7 |
 | [Unity 构建发布与包体操作](#build) | 9 |
@@ -99,6 +99,7 @@ python -B -X utf8 scripts/generate_agents.py --check
 
 | Skill | 用途 |
 |---|---|
+| [jnpm-loop](jnpm-loop/SKILL.md) | Claude Code 项目专用；`/jnpm-loop scan` 预览、`/jnpm-loop run 3` 串行派发独立调查会话、`/jnpm-loop resolve ID` 发起单工单解决流程（初始只读）。 |
 | [unity-engine-squad](unity-engine-squad/SKILL.md) | 设计和实现 Unity 新功能、接口改造及跨仓集成。 |
 | [unity-bugfix-squad](unity-bugfix-squad/SKILL.md) | 定位和修复功能、资源加载、编译打包及渲染错误。 |
 | [unity-crash-squad](unity-crash-squad/SKILL.md) | 分析和修复崩溃、卡死、死锁及 GPU Hang。 |
@@ -106,8 +107,9 @@ python -B -X utf8 scripts/generate_agents.py --check
 | [unity-source-research](unity-source-research/SKILL.md) | 调研源码、接口与备选方案，向调度者提供只读证据。 |
 | [unity-plan-review](unity-plan-review/SKILL.md) | 独立评审方案的可行性、影响和验收条件。 |
 | [unity-code-review](unity-code-review/SKILL.md) | 对照原始授权、验收条件及适用的获批方案审查 Git 或 P4 改动。 |
+| [unity-squad](unity-squad/SKILL.md) | Claude Code 项目专用；在 Unity-agent 根目录显式调用 `/unity-squad`，用普通 Agent 协调调查、审批和验收，不加入用户级联接。 |
 
-四队共用 [Orca 原生协作说明](unity-squad-core/references/orca.md)。在 Orca 中直接向 Unity任务协调官提需求，按项目规则选用工具。
+四队在 Orca 中共用 [Orca 原生协作说明](unity-squad-core/references/orca.md)。在 Orca 中直接向 Unity任务协调官提需求，按项目规则选用工具。
 
 <a id="planning"></a>
 

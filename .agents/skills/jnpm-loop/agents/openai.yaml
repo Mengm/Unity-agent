@@ -1,0 +1,5 @@
+interface:
+  display_name: "JNPM 派单管理（Claude Code 专用）"
+  short_description: "管理队列、单工单主会话与本地报告"
+policy:
+  allow_implicit_invocation: false

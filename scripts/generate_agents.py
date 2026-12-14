@@ -133,8 +133,23 @@ def render(meta, body, client, user):
     return result
 
 
+def claude_reviewer():
+    source = SOURCES / "claude/unity_reviewer.md"
+    meta, body = document(source)
+    if (set(meta) != {"name", "description", "model", "effort", "tools"}
+            or meta["name"] != source.stem or not body
+            or not isinstance(meta["model"], str) or not meta["model"].strip()
+            or meta["effort"] not in ("low", "medium", "high", "xhigh")
+            or meta["tools"] != ["Read", "Grep", "Glob"]):
+        raise ValueError(f"Invalid read-only Claude reviewer: {source}")
+    marker = MARKER + source.relative_to(SOURCES).as_posix()
+    header = yaml.safe_dump(meta, allow_unicode=True, sort_keys=False, width=1000)
+    return source.name, f"---\n{marker}\n{header}---\n\n{body}\n"
+
+
 def outputs(roles, install_user):
     yield from client_agents.specialists(document)
+    reviewer_name, reviewer = claude_reviewer()
     for name, (meta, body) in roles.items():
         title = meta["description"].split("。", 1)[0]
         yield ROOT / "bots" / (name + ".md"), f"# {title}\n\n{body}\n"
@@ -154,6 +169,8 @@ def outputs(roles, install_user):
         for directory, user in locations:
             for name, (meta, body) in roles.items():
                 yield directory / "agents" / (name + suffix), render(meta, body, client, user)
+            if client == "claude":
+                yield directory / "agents" / reviewer_name, reviewer
 
 
 def write_file(path, content):
@@ -190,8 +207,10 @@ def main():
             if path.parent == ROOT / "bots":
                 if not text.startswith("# " + expected.splitlines()[0][2:] + "\n"):
                     raise ValueError(f"Unmanaged Bot template: {path}")
-            elif path.stem not in client_agents.SPECIALISTS and not text.removeprefix("---\n").startswith(f"{MARKER}{path.stem}.md\n"):
-                raise ValueError(f"Unmanaged agent already exists: {path}")
+            elif path.stem not in client_agents.SPECIALISTS:
+                marker = expected.removeprefix("---\n").split("\n", 1)[0]
+                if not marker.startswith(MARKER) or not text.removeprefix("---\n").startswith(marker + "\n"):
+                    raise ValueError(f"Unmanaged agent already exists: {path}")
         changes[path] = old, expected.encode("utf-8")
     if args.check and changes:
         for path in changes:
@@ -213,7 +232,7 @@ def main():
                 else:
                     write_file(path, old)
         raise
-    print(f"Verified {len(roles)} roles for Orca, four clients and 2 Antigravity specialists. Updated {len(changes)} files.")
+    print(f"Verified {len(roles)} shared roles, 2 Antigravity specialists and 1 Claude reviewer. Updated {len(changes)} files.")
     return 0
 
 

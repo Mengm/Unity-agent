@@ -11,17 +11,30 @@ ORDER = ("立刻", "紧急", "高", "普通", "低")
 READS = {"getCurrentUser", "getIssuePriorities", "searchIssues"}
 
 
-def readonly_call(argv):
+def readonly_call(argv, *, workspace=None):
     if (len(argv) < 2 or argv[0] != "call" or argv[1] not in READS
             or (argv[1] == "searchIssues" and (len(argv) != 4 or argv[2] != "--args-json"))
             or (argv[1] != "searchIssues" and len(argv) != 2)):
         raise ValueError("unsupported JNPM read")
-    project = (workspace_root() / "Project-T3").resolve(strict=True)
+    return _project_call(workspace or workspace_root(), argv)
+
+
+def issue_call(workspace, method, issue, page=1):
+    if method not in ("getIssue", "getIssueComments"):
+        raise ValueError("unsupported JNPM issue read")
+    params = {"issue_id": number(issue)}
+    if method == "getIssueComments":
+        params.update(page=number(page), page_size=20)
+    return _project_call(workspace, ["call", method, "--args-json", json.dumps(params)])["data"]
+
+
+def _project_call(workspace, argv):
+    project = (workspace / "Project-T3").resolve(strict=True)
     cli = project / ".claude/skills/jnpm-cli/scripts/jnpm_cli.py"
     if not cli.is_file():
         raise ValueError("T3 jnpm-cli not found")
     result = subprocess.run([sys.executable, "-B", "-X", "utf8", str(cli), *argv],
-                            cwd=project, capture_output=True, encoding="utf-8", timeout=50)
+                            cwd=project, stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8", timeout=50)
     if result.returncode:
         raise ValueError(f"JNPM {argv[1]} failed (exit {result.returncode})")
     response = json.loads(result.stdout)

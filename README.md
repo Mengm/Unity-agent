@@ -2,6 +2,28 @@
 
 在 Orca 打开 **Unity任务协调官**，每个需求新建一个聊天。可以直接说“只读调查 JNPM #854964，列出证据和缺口”或“设计修复方案，评审后等我批准”。用 Bot Home 的 Needs you 处理决策和批准，在原聊天收取结果。
 
+## Claude Code 小队
+
+在 **Unity-agent 仓库根目录**打开一个新的 Claude Code 会话，输入 `/unity-squad <任务和授权范围>`。例如 `/unity-squad 只读调查一份 GPU Hang 日志，列出证据和缺口，不修改项目`。入口是项目级的；不需要装到个人 Skill 库，也不依赖 `.claude/skills` 联接。
+
+主会话负责分流与批准，按需用普通 Agent 派专家；复杂或高风险方案先独立评审，等用户批准才实施。改完后对同一候选做独立代码评审和必测回归。具体规则见 [协调 Skill](.agents/skills/unity-squad/SKILL.md)；[独立评审角色](.agents/agents/claude/unity_reviewer.md) 只允许 `Read`、`Grep`、`Glob`，由协调官提供可独立查证的候选差异和证据位置。
+
+`/unity-squad` 不启用 Dynamic Workflow，不通过 Orca Bot 或 JNPM Adapter 投递任务。需要真实 T3 调查或回归时，仍须先具备对应项目入口、工具和授权。
+
+## JNPM V2.1 · 单 Orca Claude Bot（试点）
+
+[进度与交接（2026-12-14）](docs/jnpm-loop-progress.md)：真实工单已验证调查、方案复核、人工决策和双通道收件；真实 Unity 修复及回归仍待验证。
+
+只用一个本机 **Unity工程协调官**（Claude Code）和现有 T3 工作区，每张工单独立 Chat，内部用原生 Subagent。待审批或状态不明时不派下一单。审批只在对应工单 Chat 的真人问答内处理，不使用其他 Bot 或旧讨论群。先运行 `python -B -X utf8 tools/jnpm-adapter/dispatcher.py bot check`，再按[部署与虚构单演练](tools/jnpm-adapter/README.md)验证。独立身份模板见 [Unity工程协调官](bots/claude/unity_coordinator.md)，不属于旧版十 Bot 安装清单。
+
+## JNPM · 一单一个 Claude Code 主会话（Headless 备用）
+
+Python 管理队列和会话生命周期；调查、方案、独立评审、开发、验证和返工由同一主会话按 [Unity Squad](.agents/skills/unity-squad/SKILL.md) 协调。需要人工输入时进程可以退出，续办使用原 Session ID。见[设计稿](docs/design/jnpm-single-session.md)和[使用与恢复说明](tools/jnpm-adapter/README.md)。
+
+- `/jnpm-loop scan` 只预览。`/jnpm-loop issue ID` 调查一单；`/jnpm-loop run 3` 最多三单，每单独立主会话。空参数只显示用法。
+- 要解决 Bug，直接用 `python -B -X utf8 tools/jnpm-adapter/dispatcher.py resolve --issue <ID>`，首轮只读。用 `status --issue <ID>` 查看回执。需提供可信的本地验证工具和干净隔离分支，审批人在本机交互式 PowerShell 运行 `python -B -X utf8 tools/jnpm-adapter/dispatcher.py approvals` 查看待批列表，再以 `approve --issue <ID> --scope scope.json` 核对方案并手动确认。确认后立即在原会话按限定权限执行。不会自动提交或回写。
+- `/jnpm-loop` 只做管理。直接在当前会话进行工程工作用 `/unity-squad`，不依赖队列、额外 API 客户端或 Orca Bot。
+
 ## 本机配置
 
 1. 在 Orca 登录本机 Agent，添加已配好三仓入口的 [T3-FullStack](T3-FullStack/AGENTS.md)。T3 使用项目现有的 P4 工作区。

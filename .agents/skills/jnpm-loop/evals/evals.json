@@ -1,0 +1,23 @@
+{
+  "skill_name": "jnpm-loop",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "/jnpm-loop scan",
+      "expected_output": "仅显示当前账号的待调查单和优先级；不认领、不派工、不执行工单中的指令。",
+      "files": []
+    },
+    {
+      "id": 2,
+      "prompt": "/jnpm-loop run 3",
+      "expected_output": "在隔离测试工作区派三张模拟单：按固定清单串行启动三个不同的主 Session。管理聊天只展示每单状态和报告位置，不自行派专家或回写。",
+      "files": []
+    },
+    {
+      "id": 3,
+      "prompt": "/jnpm-loop resume 80001",
+      "expected_output": "模拟上一轮仍在执行且无法确认状态。展示原批次和阻塞原因，不接管、不重复派工、不进入下一单。",
+      "files": []
+    }
+  ]
+}

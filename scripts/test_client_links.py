@@ -37,6 +37,32 @@ class Clients(unittest.TestCase):
                 if name not in roles or roles[name][0].get("skills"):
                     self.assertIn(".agents/skills/<技能名>/", body)
 
+    @patch.dict(os.environ, CODEX_HOME="", CLAUDE_CONFIG_DIR="")
+    def test_claude_reviewer_is_read_only_and_client_specific(self):
+        roles = gen.read_roles()
+        with tempfile.TemporaryDirectory() as tmp, patch.object(Path, "home", return_value=Path(tmp)):
+            outputs = dict(gen.outputs(roles, True))
+        reviewer = gen.ROOT / ".claude/agents/unity_reviewer.md"
+        matches = {p for p in outputs if p.stem == "unity_reviewer"}
+        self.assertEqual(matches, {reviewer, Path(tmp) / ".claude/agents/unity_reviewer.md"})
+        self.assertEqual(reviewer.read_text(encoding="utf-8"), outputs[reviewer])
+        meta, _ = gen.document(reviewer)
+        self.assertEqual(meta["tools"], ["Read", "Grep", "Glob"])
+        self.assertNotIn("permissionMode", meta)
+        self.assertIn(gen.MARKER + "claude/unity_reviewer.md", outputs[reviewer])
+
+    def test_unity_squad_is_explicit_and_project_scoped(self):
+        import yaml
+
+        source = gen.SKILLS / "unity-squad"
+        for entry in (source / "SKILL.md", gen.ROOT / ".claude/commands/unity-squad.md"):
+            meta, body = gen.document(entry)
+            self.assertIs(meta["disable-model-invocation"], True)
+            self.assertIn("$ARGUMENTS", body)
+        policy = yaml.safe_load((source / "agents/openai.yaml").read_text(encoding="utf-8"))
+        self.assertIs(policy["policy"]["allow_implicit_invocation"], False)
+        self.assertNotIn("unity-squad", links.USER_SKILLS)
+
     def test_minimal_role_routes(self):
         roles = gen.read_roles()
         for name, (meta, body) in roles.items():

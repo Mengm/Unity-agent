@@ -84,6 +84,16 @@ class PreviewTests(unittest.TestCase):
             preview(self.call, self.state)
 
     @patch("preview.subprocess.run")
+    def test_account_probe_does_not_consume_operator_input(self, run):
+        cli = self.state / 'Project-T3/.claude/skills/jnpm-cli/scripts/jnpm_cli.py'
+        cli.parent.mkdir(parents=True)
+        cli.touch()
+        run.return_value = subprocess.CompletedProcess([], 0, stdout='{"ok":true,"data":{"id":77}}')
+        result = readonly_call(['call', 'getCurrentUser'], workspace=self.state)
+        self.assertEqual(77, result['data']['id'])
+        self.assertEqual(subprocess.DEVNULL, run.call_args.kwargs['stdin'])
+
+    @patch("preview.subprocess.run")
     def test_read_allowlist(self, run):
         for cmd in [["call", "updateIssue"], ["call", "searchIssues", "--confirm-write"],
                     ["call", "getCurrentUser", "--confirm-write"], ["orchestration", "send"]]:

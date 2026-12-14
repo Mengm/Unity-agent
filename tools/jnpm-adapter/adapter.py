@@ -183,7 +183,7 @@ class Queue:
     def _pending(db):
         return [dict(row) for row in db.execute(
             "SELECT issue, priority, reverts, generation, key FROM jobs "
-            "WHERE state='pending' ORDER BY priority, id")]
+            "WHERE state='pending' AND chat IS NULL ORDER BY priority, id")]
 
     def step(self, bot: Bot):
         """Commit the claim before contacting the bot. Never resend an uncertain handoff."""
