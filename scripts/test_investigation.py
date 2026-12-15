@@ -12,6 +12,17 @@ SKILLS = Path(__file__).resolve().parents[1] / ".agents/skills"
 
 
 class Investigation(unittest.TestCase):
+    def test_complex_investigations_have_an_owner_and_independent_review(self):
+        squad = (SKILLS / "unity-squad/SKILL.md").read_text(encoding="utf-8")
+        guide = (SKILLS / "unity-squad-core/references/investigation.md").read_text(encoding="utf-8")
+        for phrase in ("选一名主责", "SendMessage", "续派原调查员", "独立复核另派评审"):
+            self.assertIn(phrase, squad)
+        for phrase in ("## 调查交接", "授权和禁止项", "事故关联程度", "回查关键原件"):
+            self.assertIn(phrase, guide)
+        for role in ("architect", "rendering_investigator", "crash_engineer", "performance_engineer"):
+            source = SKILLS.parent / f"agents/unity_{role}.md"
+            self.assertIn("主责调查", source.read_text(encoding="utf-8"))
+
     def test_investigation_continues_across_paths_and_questions(self):
         guide = (SKILLS / "unity-squad-core/references/investigation.md").read_text(encoding="utf-8")
         self.assertNotRegex(guide, "最多 4 轮主查|2 轮复核|30 分钟软预算后不再追加")
