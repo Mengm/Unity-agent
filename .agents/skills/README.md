@@ -163,6 +163,7 @@ python -B -X utf8 scripts/generate_agents.py --check
 | [unity-builtin-resource-update](unity-builtin-resource-update/SKILL.md) | 重建、部署并验证 Unity 引擎内置资源。 |
 | [unity-build-packaging](unity-build-packaging/SKILL.md) | 用 Alfred Token 查询打包状态和日志，按授权操作构建。 |
 | [unity-engine-build](unity-engine-build/SKILL.md) | 用 Alfred Token 查询引擎构建状态并分析编译日志。 |
+| [unity-engine-test](unity-engine-test/SKILL.md) | Unity C++ 引擎自测与独立回归，核实候选、隔离运行 NativeTests、解析结果并检查必测覆盖。 |
 
 <a id="performance"></a>
 
