@@ -115,6 +115,13 @@ class BotFinder(unittest.TestCase):
                 self.assertEqual("adp-issue-analysis", names(*term)[0])
         self.assertIn("alfred-issue-analysis", names("打包流程"))
         self.assertIn("jnfs-package-inspect", names("资源入包"))
+        for words in [("异步读取失败",), ("文件读取失败", "请求长度")]:
+            with self.subTest(words=words):
+                self.assertTrue({"jnfs-package-inspect", "jnfs-unpack"}.isdisjoint(names(*words)))
+        for words in [("TextureStack", "BuildSVT.log"), ("Virtual Texturing",), ("Granite", "GTP"),
+                      ("SVT",), (".gtp",), (".gts",)]:
+            with self.subTest(words=words):
+                self.assertEqual(names(*words)[:1], ["jnfs-package-inspect"])
 
     def test_shadowing_policy_and_scope(self):
         shared = self.home / ".agents/skills"
@@ -148,6 +155,11 @@ class BotFinder(unittest.TestCase):
         self.assertEqual(query("--keywords", "topic", "other"),
                          [("fallback", fallback), ("only", only), ("same", same)])
         self.assertEqual(query("--name", "fallback", scope="shared"), [])
+        embedded = add(shared, "archive", "CompileXYZ.log")
+        standalone = add(shared, "diagnose", "分析XYZ调用栈")
+        project = add(self.project, "analysis", "XYZ")
+        self.assertEqual(query("--keywords", "xyz"),
+                         [("diagnose", standalone), ("archive", embedded), ("analysis", project)])
         for name in ["claude-only", "codex-only"]:
             path = add(shared, name, "private", "disable-model-invocation: true" if name == "claude-only" else "")
             if name == "codex-only":

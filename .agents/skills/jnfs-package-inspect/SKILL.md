@@ -1,13 +1,15 @@
 ---
 name: jnfs-package-inspect
-description: JNFS 包体解析和包体资源检查。核对资源入包、资源缺失、资源版本对应的 Build Manifest 资源清单与 .idx/.data 包映射，按 AssetPath 查包，统计虚拟纹理 Granite SVT（GTS、GTP）及 Streaming 占用。支持 Markdown、Excel 报告和按授权导入飞书。
+description: JNFS 包体解析和资源入包检查。按 AssetPath 核对 Build Manifest 资源清单、资源版本与 .idx/.data 包映射。排查虚拟纹理 Granite SVT / Virtual Texturing 资源缺失，关联 TextureStack、BuildSVT.log、.gts 索引和 .gtp 页文件。统计 Streaming 占用，支持 Markdown、Excel 报告和按授权导入飞书。
 ---
 
 # JNFS Package Inspect
 
 **事故只读调查**先核实构建和资源版本，只用已有且获准读取的 Manifest 和索引，执行下方 `lookup`。不要默认生成报告或导入飞书。新增远程读取、下载、解压、写文件和外发分别核对授权。
 
-Granite / SVT 的 BuildSVT.log 只提供材质、TextureStack、GTS 和 GTP 线索。用同版清单核对 InternalPath、FileSize 和 Hash，AssetPath 为空时直接查清单。查索引时核对 `jnfs_verified` 及跳过文件的警告。脚本返回首个关联的 .idx，不读取 .data 内容，也不解析 GTS / GTP 二进制。实际文件长度、物理区间、整文件哈希和内部校验均需另证。
+用同版清单核对 `InternalPath`、`FileSize` 和 `Hash`，`AssetPath` 为空时直接查清单。查索引时核对 `jnfs_verified` 及跳过文件的警告。`lookup` 返回首个关联的 `.idx`，不读取 `.data` 内容。实际文件长度、物理区间、整文件哈希和内部校验均需另证。
+
+仅在现场调用链、材质字段或资源路径指向虚拟纹理，或用户明确要求核查该类资源时，读[虚拟纹理取证](references/virtual-texturing.md)。普通入包查询直接用下方 `lookup`。
 
 解析 JN 引擎 JNFS 包体 + build manifest JSON，做两件事：
 

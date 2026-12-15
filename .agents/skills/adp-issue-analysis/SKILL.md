@@ -14,11 +14,11 @@ description: ADP / JN Workflow 历史包体搜索、内网包体链接、ADP Que
 
 ## 独立文件
 
-使用核实过的 `$appId` 和登记全名。已有日志或清单先复用，缺文件时直接取所需项，不加载平台整包技能。
+使用核实过的 `$appId`。先复用已有文件，缺文件时从 `files` 结果选取本轮需要的登记全名赋给 `$fileName`，按授权取该文件，不加载平台整包技能。
 
 ```powershell
 py -3 -P -B -X utf8 (Join-Path $SkillDir 'scripts/adp_query.py') files --app-id $appId
-py -3 -P -B -X utf8 (Join-Path $SkillDir 'scripts/download_evidence.py') --app-id $appId --file-name BuildSVT.log --file-name jnfs_common.manifest
+py -3 -P -B -X utf8 (Join-Path $SkillDir 'scripts/download_evidence.py') --app-id $appId --file-name $fileName
 ```
 
 默认输出至新临时目录。文件重名时单独指定 `--file-name` 和 `--file-id`。检查退出码、`ok` 及每项的路径、大小和 SHA-256。[文件类型与失败处理](references/command-catalog.md#独立文件下载)

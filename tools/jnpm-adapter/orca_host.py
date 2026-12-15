@@ -83,7 +83,7 @@ def handoff(root, job, mode, marker):
                 f"指派人ID {job['owner']}、退回 {job['reverts']} 次。" + goals[mode]
                 + f' JNPM 只读查询统一使用 "{sys.executable}" -B -X utf8 "{JNPM_CLI}" call，'
                 + f'按 "{(JNPM_CLI.parents[1] / "SKILL.md").as_posix()}" 核对字段和评论，不预读项目同类技能。'
-                  '只加载当前缺口对应的技能，查询构建记录和日志用 Alfred，独立文件用 ADP，'
+                  '根据现场证据和调用链提出可验证的假设，只加载当前缺口对应的技能。查询构建记录和日志用 Alfred，独立文件用 ADP，'
                   '需要整包或深入诊断打包失败时再加载对应专用技能。')
     if job and job.get('from_investigation'):
         squad = RULES.parents[2] / 'unity-bugfix-squad/SKILL.md'
@@ -92,7 +92,7 @@ def handoff(root, job, mode, marker):
         goal += (f' 从第 {job["from_investigation"]} 轮已完成的只读调查转入修复测试。'
                  f'主队仅用 {squad.as_posix()}，按共享调查规则重新核查现场和事故版本。'
                  '已授权只读查 ADP 历史包、Alfred 构建及日志和 P4 元数据，按需用 trace_engine_revision.py 核实平台提交。'
-                 '核查 Manifest、BuildSVT 和 JNFS 证据，同版独立文件用 ADP 的 download_evidence.py 按需获取。'
+                 '按领域技能选择能验证或推翻假设的证据，缺少同版独立文件时可用 ADP 的 download_evidence.py 获取。'
                  '原调查不构成实施批准，在本 Chat 对具体方案取得真人批准后再修复、独立评审和测试。')
     return (f'{goal} 唯一工作区 {root.as_posix()}，禁止新检出或切换分支。'
             f'先读并严格遵守 {RULES.as_posix()}。本 Chat 是唯一协调者，只用 Claude Code 原生子代理。'

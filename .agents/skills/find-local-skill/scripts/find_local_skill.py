@@ -145,7 +145,11 @@ def find_skills(root: Path, excluded: set[str], rules: list[dict], args: argpars
                 seen.add(key)
                 print(f"Skipped unreadable skill metadata (coverage incomplete): {entry}", file=sys.stderr)
                 continue
-            score = (key not in terms, -matches, -sum(word in key for word in terms), priority, name)
+            # Break ties within a library using standalone identifiers. An
+            # acronym embedded in another identifier still matches as before.
+            tokens = set(re.findall(r"[a-z0-9_]+", key + " " + description.casefold()))
+            score = (key not in terms, -matches, -sum(word in key for word in terms),
+                     priority, -len(terms & tokens), name)
             hit = {"name": name, "description": description, "path": str(folder / path.relative_to(base))}
             ranked.append((score, key, hit))
 

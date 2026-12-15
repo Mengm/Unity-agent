@@ -7,7 +7,7 @@ description: Alfred / JN Workflow / Jenkins 打包流程、打包任务、打包
 
 ## 事故包追溯
 
-从[ADP 只读查询](../adp-issue-analysis/SKILL.md)已核实的 App ID、包名和 `alfred_build_url` 或其他明确关联标识定位 Job Path 和 Build ID。按下方 OpenAPI 方法查该构建与 Artifacts 列表。构建号缺失时按记录交叉核对分支、时间、平台与构建参数，保留歧义。只记录可验证的引擎 Git Revision、项目 P4 CL、资源版本、Manifest 和 BuildSVT.log 位置。不要用最新成功构建替代事故包。
+从[ADP 只读查询](../adp-issue-analysis/SKILL.md)已核实的 App ID、包名和 `alfred_build_url` 或其他明确关联标识定位 Job Path 和 Build ID。按下方 OpenAPI 方法查该构建，需定位产物时再查 Artifacts 列表。构建号缺失时按记录交叉核对分支、时间、平台与构建参数，保留歧义。按当前假设和领域 Skill 确定所需日志或产物，只记录可验证的版本、提交及证据位置。不要用最新成功构建替代事故包。
 
 T3 PC 追溯时从 ADP 的 `alfred_identity` 取得候选，核对响应中的 `job.name` 和 `buildId`。从内层 `payload.__TAGS__` 提取 ADP App ID 和 P4 版本，与来源反向核对。按需对照 `payload.__PARAMETERS__` 中的分支，空值不作证据。构建详情成功但 Artifacts 返回 404 时，单独记录目录不可访问，不能推定构建失败或产物从未生成。
 

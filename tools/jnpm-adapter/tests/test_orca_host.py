@@ -114,6 +114,8 @@ class HostedTests(unittest.TestCase):
         self.assertIn('unity-bugfix-squad/SKILL.md', self.call.mails[0]['body'])
         self.assertIn('trace_engine_revision.py', self.call.mails[0]['body'])
         prompt = self.call.mails[0]['body']
+        self.assertIn('假设', prompt)
+        self.assertNotRegex(prompt, r'(?i)BuildSVT|Manifest|JNFS|Granite')
         self.assertIn('download_evidence.py', prompt)
         self.assertIn('jnpm-cli/SKILL.md', prompt)
         for skill in ('issue-detail', 'download-run-pc-zip', 'download-install-apk', 'unity-build-packaging'):

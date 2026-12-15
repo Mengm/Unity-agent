@@ -183,7 +183,7 @@ python -B -X utf8 scripts/generate_agents.py --check
 | Skill | 用途 |
 |---|---|
 | [dxgi-flicker-capture](dxgi-flicker-capture/SKILL.md) | 录制 Windows 游戏画面，并逐帧筛查闪烁。 |
-| [jnfs-package-inspect](jnfs-package-inspect/SKILL.md) | 分析 JNFS 包体资源占用及 SVT / Streaming 分布。 |
+| [jnfs-package-inspect](jnfs-package-inspect/SKILL.md) | 核对 JNFS 资源入包与虚拟纹理引用，分析 SVT / Streaming 占用。 |
 | [jnfs-unpack](jnfs-unpack/SKILL.md) | 提取 JNFS 包体并核查材质、Shader 及 SVT 引用。 |
 | [rdc-cli](rdc-cli/SKILL.md) | 通过命令行分析 RenderDoc .rdc、Draw Call 与 Shader。 |
 | `renderdoc-analyze` | 通过 RenderDoc MCP 定位画面异常与渲染问题。 |

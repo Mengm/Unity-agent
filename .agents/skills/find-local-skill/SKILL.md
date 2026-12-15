@@ -5,7 +5,7 @@ description: Find and use a reusable skill from the local Unity-agent checkout. 
 
 # Find Local Skill
 
-Keep explicitly assigned handoff routes and CLI choices. For discovery use Unity-agent shared skills first. This standalone command searches only the shared library. The Orca T3 entry also searches project-only skills using T3 settings. It reserves shared names before matching, ranks by relevance and prefers shared results on ties. Never use a duplicate to bypass exclusions or explicit-only rules. Report unreadable metadata as incomplete coverage.
+Keep explicitly assigned handoff routes and CLI choices. For discovery use Unity-agent shared skills first. This standalone command searches only the shared library. The Orca T3 entry also searches project-only skills using T3 settings. It reserves shared names before matching, ranks by relevance and prefers shared results on ties. Within a library, standalone identifiers break ties with substring matches. Choose the workflow that answers the current evidence question. Never use a duplicate to bypass exclusions or explicit-only rules. Report unreadable metadata as incomplete coverage.
 
 The finder uses `--config` or the user’s `~/.agents/find-local-skill.json` when configured. Without a settings file it locates the checkout from the resolved script path, including through directory junctions. It reads the Git checkout's `.agents/skills` directly and reports paths to the matching `SKILL.md` files. It requires Python 3.11 or later with PyYAML. Resolve the helper relative to this `SKILL.md` and run it from the original task working directory.
 

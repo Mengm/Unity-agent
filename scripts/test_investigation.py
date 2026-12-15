@@ -35,14 +35,27 @@ class Investigation(unittest.TestCase):
         text = guide.read_text(encoding="utf-8")
         for skill in ("jnpm-cli", "gpm-crash-analysis", "adp-issue-analysis", "download-run-pc-zip",
                       "download-install-apk", "alfred-issue-analysis", "unity-build-packaging",
-                      "jnfs-package-inspect", "find-local-skill"):
+                      "find-local-skill"):
             target = f"../../{skill}/SKILL.md"
             self.assertIn(f"]({target})", text)
             self.assertTrue((guide.parent / target).is_file())
         for role in ("unity-squad", "unity-plan-review"):
             policy = (SKILLS / role / "SKILL.md").read_text(encoding="utf-8")
-            for term in ("investigation.md", "ADP", "Alfred", "Manifest", "JNFS", "授权", "预算"):
+            for term in ("investigation.md", "假设", "证据", "授权", "预算"):
                 self.assertIn(term, policy)
+
+    def test_specialist_evidence_stays_in_domain_skill(self):
+        for path in ("unity-squad-core/references/investigation.md", "unity-squad/SKILL.md",
+                     "unity-plan-review/SKILL.md", "unity-squad/references/orca-host.md",
+                     "alfred-issue-analysis/SKILL.md"):
+            with self.subTest(path=path):
+                policy = (SKILLS / path).read_text(encoding="utf-8")
+                self.assertNotRegex(policy, r"(?i)buildsvt|granite|texturestack|\b(?:svt|gtp|gts)\b")
+        root = SKILLS / "jnfs-package-inspect"
+        self.assertIn("](references/virtual-texturing.md)", (root / "SKILL.md").read_text(encoding="utf-8"))
+        guide = (root / "references/virtual-texturing.md").read_text(encoding="utf-8")
+        for term in ("BuildSVT.log", "TextureStack", "GTS", "GTP", "InternalPath", "jnfs_verified"):
+            self.assertIn(term, guide)
 
     def test_granite_manifest_is_not_proof_of_data(self):
         # Two distinct synthetic resources, one index mapping, no .data file.
