@@ -1,11 +1,11 @@
 ---
 name: find-local-skill
-description: Find and use a reusable skill from the local Unity-agent checkout. Use when the user asks for a local skill or the task needs a reusable workflow and no available project or user skill clearly matches. Supports exact names and Chinese or English keywords.
+description: Find and use a reusable skill from the local Unity-agent checkout. Use when the user asks for a local skill or the task needs a reusable workflow and no known route clearly matches. Supports exact names and Chinese or English keywords.
 ---
 
 # Find Local Skill
 
-Use the current project's applicable skill first unless the user explicitly names a different one. Use this finder to look up the shared local skills when an available skill does not clearly fit.
+Keep explicitly assigned handoff routes and CLI choices. For discovery use Unity-agent shared skills first. This standalone command searches only the shared library. The Orca T3 entry also searches project-only skills using T3 settings. It reserves shared names before matching, ranks by relevance and prefers shared results on ties. Never use a duplicate to bypass exclusions or explicit-only rules. Report unreadable metadata as incomplete coverage.
 
 The finder uses `--config` or the user’s `~/.agents/find-local-skill.json` when configured. Without a settings file it locates the checkout from the resolved script path, including through directory junctions. It reads the Git checkout's `.agents/skills` directly and reports paths to the matching `SKILL.md` files. It requires Python 3.11 or later with PyYAML. Resolve the helper relative to this `SKILL.md` and run it from the original task working directory.
 
@@ -14,7 +14,7 @@ python -X utf8 '<skill-dir>/scripts/find_local_skill.py' --name 'download-instal
 python -X utf8 '<skill-dir>/scripts/find_local_skill.py' --keywords 'Alfred' '日志' '失败'
 ```
 
-Use `--name` for a skill name the user explicitly requested. For a workflow request, pass a few distinctive keywords, such as product, file type or failure mode. Check the returned descriptions to choose the closest fit. If no candidate fits, try a more specific term or synonym. Keep the result in the context of the original request.
+Use `--name` for a skill name the user explicitly requested. For a workflow request, pass a few distinctive keywords, such as product, file type or failure mode. Check the returned descriptions to choose the closest fit. If no candidate fits, refine the terms once with new information. Chinese lists separated by 、 or ， are also accepted. Keep the result in the context of the original request.
 
 For a lookup request, report the matching skills and paths. To use a match, read its returned `SKILL.md` and follow its workflow under the original task's authorization. Resolve its scripts and references relative to that skill. If the selected workflow depends on a tool, verify that the tool is available.
 

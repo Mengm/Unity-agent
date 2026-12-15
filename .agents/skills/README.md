@@ -1,17 +1,19 @@
 # Skill 分类索引
 
-共 **99 个 skill，11 类用途**。点击名称可打开对应的 `SKILL.md`。也可以按来源查看 [Matt Pocock 技能导航](#matt-pocock)。
+本检出共 **96 个 skill，11 类用途**。点击名称可打开对应的 `SKILL.md`。也可以按来源查看 [Matt Pocock 技能导航](#matt-pocock)。
+
+未随本检出提供的 `ask-matt`、`report-shadercompile-errors`、`renderdoc-analyze` 按名查找，不计入统计。
 
 本目录是 Codex、Claude Code、Gemini CLI 和 Antigravity 共用的技能源码目录。Windows 上独立使用四端客户端时，按[四端联接说明](#four-clients)配置角色和技能入口。JNPM 单 Bot 部署见[适配器说明](../../tools/jnpm-adapter/README.md)。显式调用示例为 Codex 的 `$rdc-cli` 和 Claude Code 的 `/rdc-cli`。
 
 | 类型 | 数量 |
 |---|---:|
-| [Unity 专业分工](#squads) | 9 |
-| [需求规划与任务执行](#planning) | 12 |
+| [Unity 专业分工](#squads) | 8 |
+| [需求规划与任务执行](#planning) | 11 |
 | [架构设计与代码质量](#engineering) | 7 |
 | [Unity 构建发布与包体操作](#build) | 9 |
 | [性能采集与内存分析](#performance) | 5 |
-| [图形渲染与资源检查](#graphics) | 8 |
+| [图形渲染与资源检查](#graphics) | 7 |
 | [调试、崩溃与设备排障](#debugging) | 14 |
 | [飞书协作](#lark) | 11 |
 | [字节内部平台](#bytedance) | 5 |
@@ -29,7 +31,7 @@ JNPM、Alfred 和 ADP 共用一份 Windows 用户加密配置。换机时参见 
 | `bytedcli` | [bytedance-auth](bytedance-auth/SKILL.md)、[bytedance-codebase](bytedance-codebase/SKILL.md)、[bytedance-insearch](bytedance-insearch/SKILL.md)、[bytedance-slardar](bytedance-slardar/SKILL.md) | 字节认证、Codebase 仓库和 MR 评审、内部搜索、Slardar 与 Perfsee 查询。 |
 | `lark-cli` | [飞书协作](#lark)的全部 11 个 Skill，包括 `lark-shared`、`lark-base`、`lark-doc`、`lark-drive`、`lark-event`、`lark-group-notify`、`lark-im`、`lark-sheets`、`lark-skill-maker`、`lark-task`、`lark-wiki` | 调用飞书 API、检查身份和权限或验证命令。`lark-group-notify` 还需要 Python 和机器人权限。 |
 | `lark-cli` | [gdc-session-to-lark-doc](gdc-session-to-lark-doc/SKILL.md) | 开始下载 GDC 资料前就要验证飞书用户登录态。 |
-| `lark-cli` | [jnfs-package-inspect](jnfs-package-inspect/SKILL.md)、[shader-variant-analyzer](shader-variant-analyzer/SKILL.md)、[report-shadercompile-errors](report-shadercompile-errors/SKILL.md)、[video-to-feishu-learning-doc](video-to-feishu-learning-doc/SKILL.md) | 前两项默认将 Excel 报告导入飞书表格，明确要求“只本地”可跳过。后两项仅在要求发布云文档时需要。 |
+| `lark-cli` | [jnfs-package-inspect](jnfs-package-inspect/SKILL.md)、[shader-variant-analyzer](shader-variant-analyzer/SKILL.md)、`report-shadercompile-errors`、[video-to-feishu-learning-doc](video-to-feishu-learning-doc/SKILL.md) | 前两项默认将 Excel 报告导入飞书表格，明确要求“只本地”可跳过。后两项仅在要求发布云文档时需要。 |
 | `lark-cli` | [windows-google-ai-proxy](windows-google-ai-proxy/SKILL.md)、[auto-reflection-and-evolution](auto-reflection-and-evolution/SKILL.md) | 前者可选用 CLI 读取需登录的飞书文档。后者经 `lark-base` 或 `lark-im` 写记录、发报告时需要，也可使用其他已授权的飞书工具。 |
 | 两者 | [bytedance-insearch](bytedance-insearch/SKILL.md) | 搜索 `--source feishu.cn`、读取飞书文档或消息时还要有飞书用户会话。可用 `bytedcli --no-auto-upgrade lark login` 配置，用 `bytedcli --no-auto-upgrade insearch status` 检查。 |
 
@@ -118,7 +120,7 @@ python -B -X utf8 scripts/generate_agents.py --check
 
 | Skill | 用途 |
 |---|---|
-| [ask-matt](ask-matt/SKILL.md) | 根据当前问题选择合适的 skill 和工作流。 |
+| `ask-matt` | 根据当前问题选择合适的 skill 和工作流。 |
 | [grill-me](grill-me/SKILL.md) | 通过连续访谈澄清计划与设计。 |
 | [grill-with-docs](grill-with-docs/SKILL.md) | 访谈澄清设计，并同步沉淀 ADR 和术语。 |
 | [grilling](grilling/SKILL.md) | 深入追问并检验计划、决策或想法。 |
@@ -151,12 +153,13 @@ python -B -X utf8 scripts/generate_agents.py --check
 
 | Skill | 用途 |
 |---|---|
+| [adp-issue-analysis](adp-issue-analysis/SKILL.md) | 只读检索 ADP 历史包体，核对文件元数据，按 App ID 追溯平台引擎 Git Revision 和 Alfred 构建。 |
 | [download-install-apk](download-install-apk/SKILL.md) | 下载 Android APK，并按需通过 adb 安装到设备。 |
 | [download-run-pc-zip](download-run-pc-zip/SKILL.md) | 通过 ADP Token 下载 PC ZIP，支持解压与按需启动。 |
 | [il2cpp-gameassembly-hotfix](il2cpp-gameassembly-hotfix/SKILL.md) | 修补已有 IL2CPP 生成代码并重建 GameAssembly.dll。 |
 | [alfred-issue-analysis](alfred-issue-analysis/SKILL.md) | 通过 Alfred OpenAPI 查询构建状态、下载日志与产物并定位失败原因。 |
 | [push-android](push-android/SKILL.md) | 将本机构建的 Android libunity.so 部署到指定设备。 |
-| [report-shadercompile-errors](report-shadercompile-errors/SKILL.md) | 收集并定位 Shader 编译失败、平台与关键字变体。 |
+| `report-shadercompile-errors` | 收集并定位 Shader 编译失败、平台与关键字变体。 |
 | [unity-builtin-resource-update](unity-builtin-resource-update/SKILL.md) | 重建、部署并验证 Unity 引擎内置资源。 |
 | [unity-build-packaging](unity-build-packaging/SKILL.md) | 用 Alfred Token 查询打包状态和日志，按授权操作构建。 |
 | [unity-engine-build](unity-engine-build/SKILL.md) | 用 Alfred Token 查询引擎构建状态并分析编译日志。 |
@@ -183,7 +186,7 @@ python -B -X utf8 scripts/generate_agents.py --check
 | [jnfs-package-inspect](jnfs-package-inspect/SKILL.md) | 分析 JNFS 包体资源占用及 SVT / Streaming 分布。 |
 | [jnfs-unpack](jnfs-unpack/SKILL.md) | 提取 JNFS 包体并核查材质、Shader 及 SVT 引用。 |
 | [rdc-cli](rdc-cli/SKILL.md) | 通过命令行分析 RenderDoc .rdc、Draw Call 与 Shader。 |
-| [renderdoc-analyze](renderdoc-analyze/SKILL.md) | 通过 RenderDoc MCP 定位画面异常与渲染问题。 |
+| `renderdoc-analyze` | 通过 RenderDoc MCP 定位画面异常与渲染问题。 |
 | [shader-variant-analyzer](shader-variant-analyzer/SKILL.md) | 分析包体 Shader 变体和材质 Keyword 使用情况。 |
 | [silk-streaming-inspect](silk-streaming-inspect/SKILL.md) | 解析 Silk Streaming 场景与动态图层资源。 |
 | [unity-artifact-inspect](unity-artifact-inspect/SKILL.md) | 查询资产引用、Library Artifact 及序列化内容。 |
@@ -276,11 +279,11 @@ python -B -X utf8 scripts/generate_agents.py --check
 
 ## Matt Pocock 技能导航
 
-按官方目录对照，当前仓库有 25 个同名技能，其中工程类 18 个、效率类 7 个。下表链接指向本地技能目录。部分技能已适配本地项目规则，更新时请核对 [项目归档协议](PROJECT-ARTIFACTS.md) 和调用策略。上游目录见 [Engineering](https://github.com/mattpocock/skills/tree/main/skills/engineering) 和 [Productivity](https://github.com/mattpocock/skills/tree/main/skills/productivity)。
+按官方目录对照，当前仓库有 24 个同名技能，其中工程类 17 个、效率类 7 个。下表链接指向本地技能目录。部分技能已适配本地项目规则，更新时请核对 [项目归档协议](PROJECT-ARTIFACTS.md) 和调用策略。上游目录见 [Engineering](https://github.com/mattpocock/skills/tree/main/skills/engineering) 和 [Productivity](https://github.com/mattpocock/skills/tree/main/skills/productivity)。
 
 | 分组 | 本地目录 |
 |---|---|
-| 工程 · 规划与拆解 | [ask-matt](ask-matt/) · [grill-with-docs](grill-with-docs/) · [to-spec](to-spec/) · [to-tickets](to-tickets/) · [triage](triage/) · [wayfinder](wayfinder/) |
+| 工程 · 规划与拆解 | `ask-matt` · [grill-with-docs](grill-with-docs/) · [to-spec](to-spec/) · [to-tickets](to-tickets/) · [triage](triage/) · [wayfinder](wayfinder/) |
 | 工程 · 设计与实现 | [codebase-design](codebase-design/) · [domain-modeling](domain-modeling/) · [improve-codebase-architecture](improve-codebase-architecture/) · [implement](implement/) · [prototype](prototype/) · [tdd](tdd/) |
 | 工程 · 调查、评审与配置 | [code-review](code-review/) · [diagnosing-bugs](diagnosing-bugs/) · [research](research/) · [resolving-merge-conflicts](resolving-merge-conflicts/) · [setup-matt-pocock-skills](setup-matt-pocock-skills/) · [wizard](wizard/) |
 | 效率与协作 | [grill-me](grill-me/) · [grilling](grilling/) · [handoff](handoff/) · [teach](teach/) · [to-questionnaire](to-questionnaire/) · [wait-what](wait-what/) · [writing-for-agents](writing-for-agents/) |

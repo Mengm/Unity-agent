@@ -1,0 +1,23 @@
+---
+name: adp-issue-analysis
+description: 只读检索 ADP / JN Workflow 事故包体、历史包体。支持内网包体链接、ADP Query、包体搜索、App ID、客户端版本、底包版本、热更版本和构建标识线索。按 ADP App ID 追溯对应平台的 Unity 引擎 Git Revision、P4 CL 和 Alfred 构建。无需提供下载地址。
+---
+
+# ADP 历史包体查询
+
+在已获授权的 T3 调查中，按设备、事件时间和上报版本分组。缺少包体链接也可按已知组合查找。PC 首次安装和当前版本可分别用 `--adp-version` 对照，运行时热更号单独核实。不要跨组拼接版本，不使用默认包或最新包。
+
+1. Windows 使用 Python 3.11+ 和 pywin32，从当前用户的[统一凭据管理](../jnpm-cli/references/credentials.md)读取 ADP 项。将 `$SkillDir` 设为本技能真实目录。[命令及字段](references/command-catalog.md)列出允许的输入、范围和失败处理。
+2. 搜索页或关键词用 `search`，在有限分页内做本地元数据匹配。网页的查询标识可能无法直接命中。已知数字 App ID 或详情链接用 `detail`，仅核对文件用 `files`。只读元数据，禁止获取临时链接、下载、解压、安装、启动或发布。
+3. 逐项复核候选、分页覆盖、项目、平台、版本语义、实际文件名和构建标识。未核实字段保持未知，多候选保留差异。搜索结果不能证明事故设备使用了该构建。
+4. 身份明确后按[Alfred 构建追溯](../alfred-issue-analysis/SKILL.md)核对构建和清单。授权不足或证据冲突则按[调查规则](../unity-squad-core/references/investigation.md)记录缺口。保留脱敏标识，勿粘贴原始响应。
+
+## 从 App ID 查引擎提交
+
+已授权读取打包及引擎构建日志、P4 元数据时执行以下命令。支持一次传入多个数字 ID。仅获准查 ADP 元数据时仍用 `detail`。
+
+```powershell
+py -3 -P -B -X utf8 (Join-Path $SkillDir 'scripts/trace_engine_revision.py') --app-id 144334
+```
+
+按[引擎追溯结果说明](references/command-catalog.md#引擎追溯)区分日志交叉验证、仅 P4 取证和证据冲突。用 `platform_cl` 定位平台构建，保留 ADP 的 `unity_cl` 作为对照。

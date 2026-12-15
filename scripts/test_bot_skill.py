@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -86,7 +87,9 @@ class BotFinder(unittest.TestCase):
             return json.loads(subprocess.check_output([*command, *args], env=self.env, cwd=self.home,
                                                        encoding="utf-8", timeout=30))
 
-        self.assertEqual(Path(lookup("t3", "--name", "jnpm-cli")[0]["path"]), self.project / "jnpm-cli/SKILL.md")
+        self.assertIn("shared first", body)
+        self.assertEqual(Path(lookup("t3", "--name", "jnpm-cli")[0]["path"]),
+                         finder.ROOT / ".agents/skills/jnpm-cli/SKILL.md")
         self.assertEqual(lookup("t3", "--keywords", "only-by-name"), [])
         self.assertEqual(lookup("t3", "--name", "only-by-name")[0]["name"], "only-by-name")
         self.workspace.rename(self.home / "moved")
@@ -96,6 +99,79 @@ class BotFinder(unittest.TestCase):
         settings.parent.mkdir()
         settings.write_text(json.dumps(dict(repository=str(finder.ROOT), excluded_names=["jnpm-cli"])))
         self.assertEqual(lookup("shared", "--name", "jnpm-cli"), [])
+
+    def test_business_terms(self):
+        def names(*words):
+            result = subprocess.check_output([*finder.command(self.workspace), "t3", "--keywords", *words],
+                                             env=self.env, encoding="utf-8", timeout=30)
+            return [item["name"] for item in json.loads(result)]
+
+        for words in [("内网包体链接",), ("内网", "包体", "链接"), ("内网、包体、链接",)]:
+            with self.subTest(words=words):
+                self.assertTrue({"download-run-pc-zip", "adp-issue-analysis"} <= set(names(*words)))
+        self.assertIn("download-run-pc-zip", names("包体下载"))
+        self.assertIn("alfred-issue-analysis", names("打包流程"))
+        self.assertIn("jnfs-package-inspect", names("资源入包"))
+
+    def test_shadowing_policy_and_scope(self):
+        shared = self.home / ".agents/skills"
+        for rel in ["tools/orca/find_skill.py", ".agents/skills/find-local-skill/scripts/find_local_skill.py"]:
+            (self.home / rel).parent.mkdir(parents=True)
+            shutil.copyfile(finder.ROOT / rel, self.home / rel)
+
+        def add(root, name, text, extra=""):
+            entry = root / name / "SKILL.md"
+            entry.parent.mkdir()
+            entry.write_text(f"---\nname: {name}\ndescription: {text}\n{extra}\n---\n", encoding="utf-8")
+            return entry
+
+        def query(*terms, scope="t3", warning=False):
+            result = subprocess.run([sys.executable, "-B", "-X", "utf8", self.home / "tools/orca/find_skill.py",
+                                     "--workspace", self.workspace, scope, *terms], env=self.env,
+                                    capture_output=True, encoding="utf-8", check=True, timeout=30)
+            if warning:
+                self.assertIn("incomplete", result.stderr)
+            else:
+                self.assertEqual(result.stderr, "")
+            return [(hit["name"], Path(hit["path"])) for hit in json.loads(result.stdout)]
+
+        same = add(shared, "same", "topic")
+        add(self.project, "same", "topic shadow")
+        fallback = add(self.project, "fallback", "topic other")
+        only = add(shared, "only", "topic")
+        add(self.project, "aaa", "topic")
+        self.assertEqual(query("--name", "SAME"), [("same", same)])
+        self.assertEqual(query("--keywords", "shadow"), [])
+        self.assertEqual(query("--keywords", "topic", "other"),
+                         [("fallback", fallback), ("only", only), ("same", same)])
+        self.assertEqual(query("--name", "fallback", scope="shared"), [])
+        for name in ["claude-only", "codex-only"]:
+            path = add(shared, name, "private", "disable-model-invocation: true" if name == "claude-only" else "")
+            if name == "codex-only":
+                (path.parent / "agents").mkdir()
+                (path.parent / "agents/openai.yaml").write_text("policy:\n  allow_implicit_invocation: false")
+            add(self.project, name, "private")
+            self.assertEqual(query("--name", name), [(name, path)])
+        self.assertEqual(query("--keywords", "private"), [])
+        rules = self.project.parents[1] / ".codex/config.toml"
+        rules.parent.mkdir()
+        rules.write_text(f"[[skills.config]]\npath = '{same.as_posix()}'\nenabled = false\n"
+                         "[[skills.config]]\nname = 'fallback'\nenabled = false\n", encoding="utf-8")
+        self.assertEqual(query("--name", "same"), [])
+        self.assertEqual(query("--name", "fallback"), [])
+        self.assertEqual(query("--keywords", "shadow"), [])
+        settings = self.home / ".agents/find-local-skill.json"
+        settings.write_text(json.dumps(dict(repository=str(self.home), excluded_names=["only"])))
+        add(self.project, "only", "shadow")
+        self.assertEqual(query("--name", "only"), [])
+        self.assertEqual(query("--keywords", "shadow"), [])
+        add(shared, "broken", "[")
+        add(self.project, "broken", "shadow")
+        self.assertEqual(query("--name", "broken", warning=True), [])
+        (shared / "broken/SKILL.md").write_text("---\nname: broken\ndescription: repaired\n---\n")
+        add(self.project, "bad", "[")
+        self.assertEqual(query("--name", "missing", warning=True), [])
+        self.assertEqual(query("--name", "same", scope="shared"), [("same", same)])
 
     @unittest.skipUnless(os.name == "nt", "Windows setup")
     def test_setup_preview_apply_check_and_stale_entry(self):

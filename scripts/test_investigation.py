@@ -1,0 +1,58 @@
+"""Offline incident routing and JNFS evidence checks. No Bot or issue access."""
+import json
+from pathlib import Path
+import struct
+import subprocess
+import sys
+import tempfile
+import unittest
+
+
+SKILLS = Path(__file__).resolve().parents[1] / ".agents/skills"
+
+
+class Investigation(unittest.TestCase):
+    def test_shared_evidence_routes(self):
+        guide = SKILLS / "unity-squad-core/references/investigation.md"
+        for squad in ("bugfix", "crash", "performance", "engine"):
+            source = SKILLS / f"unity-{squad}-squad/SKILL.md"
+            self.assertIn("../unity-squad-core/references/investigation.md", source.read_text(encoding="utf-8"))
+        text = guide.read_text(encoding="utf-8")
+        for skill in ("jnpm-cli", "gpm-crash-analysis", "adp-issue-analysis", "download-run-pc-zip",
+                      "download-install-apk", "alfred-issue-analysis", "unity-build-packaging",
+                      "jnfs-package-inspect", "find-local-skill"):
+            target = f"../../{skill}/SKILL.md"
+            self.assertIn(f"]({target})", text)
+            self.assertTrue((guide.parent / target).is_file())
+        for role in ("unity-squad", "unity-plan-review"):
+            policy = (SKILLS / role / "SKILL.md").read_text(encoding="utf-8")
+            for term in ("investigation.md", "ADP", "Alfred", "Manifest", "JNFS", "授权", "预算"):
+                self.assertIn(term, policy)
+
+    def test_granite_manifest_is_not_proof_of_data(self):
+        # Two distinct synthetic resources, one index mapping, no .data file.
+        # Repeated request offsets cannot identify either resource.
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            paths = ["Assets/A.gtp", "Assets/B.gtp"]
+            manifest = root / "manifest.json"
+            entries = [dict(AssetPath=path, InternalPath=f"svt/{i}.gtp", Hash=f"{i:032x}",
+                            PackageTag="base", FileSize=16000000) for i, path in enumerate(paths, 1)]
+            manifest.write_text(json.dumps(entries), encoding="utf-8")
+            index = root / "base.idx"
+            index.write_bytes(struct.pack(">IIQ16s", 1, 0, 17, bytes.fromhex(entries[0]["Hash"])))
+            script = SKILLS / "jnfs-package-inspect/scripts/jnfs_inspect.py"
+            output = subprocess.run([sys.executable, "-B", "-X", "utf8", script, "lookup", manifest,
+                                     "--game-data", root, "--asset-path", paths[0], "--asset-path", paths[1],
+                                     "--json"], check=True, capture_output=True, encoding="utf-8", timeout=15)
+            first, second = json.loads(output.stdout)
+            self.assertEqual(first["special_bucket"], "svt")
+            self.assertEqual(first["jnfs_package"], "base.idx")
+            self.assertTrue(first["jnfs_verified"])
+            self.assertTrue(second["in_package"])
+            self.assertFalse(second["jnfs_verified"])
+            self.assertEqual(set(root.iterdir()), {manifest, index})
+
+
+if __name__ == "__main__":
+    unittest.main()

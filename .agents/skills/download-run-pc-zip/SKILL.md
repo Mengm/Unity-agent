@@ -1,11 +1,13 @@
 ---
 name: download-run-pc-zip
-description: Download a Windows/PC zip package from ADP/JN Workflow, extract it, and launch the packaged .exe. Use when the user provides an ADP/JN Workflow app detail URL, a PC zip package filename, or asks to download, unzip, and run a Windows build/package from an ADP apps URL.
+description: ADP / JN Workflow 内网包体链接、包体地址、App ID 或应用详情页。列出 Windows 包体、PC 包体和测试包 ZIP，按授权执行包体下载、解压与启动。Windows/PC ZIP package download, extract and run.
 ---
 
 # Download And Run PC Zip
 
 ## Core Rule
+
+For incident evidence or an ADP search page, use [read-only ADP search](../adp-issue-analysis/SKILL.md) first. Never substitute the default app or newest build. With a verified App ID use only `-AppId $appId -List` for ZIP metadata. Download, extraction and launch each require authorization.
 
 Trigger a given zip download at most once unless the user explicitly approves another click.
 
@@ -13,7 +15,7 @@ Do not treat a missing browser `download` event as proof that no download starte
 
 ## Default Page
 
-When the user asks for the T3 PC package without a URL, use:
+Only for a generic T3 PC package download request with no specified version, app or URL, use:
 
 ```text
 https://workflow.jn.bytedance.net/adp/projects/t3/apps/138255

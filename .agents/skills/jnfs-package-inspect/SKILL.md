@@ -1,9 +1,13 @@
 ---
 name: jnfs-package-inspect
-description: 解析 JN 引擎 JNFS 包体（.idx/.data）配合 build manifest JSON（含 AssetPath/Hash/InternalPath/PackageTag/FileSize），生成按扩展名 + SVT/Streaming 专项分桶的资源占用报告（Markdown + Excel + 飞书在线表格），并支持精确 AssetPath 查询某个资产是否入包、落在哪个 JNFS 包文件。触发场景：用户提供 Game_Data 目录 + manifest JSON、问"哪些资源占了包体多少"、问"xxx.prefab 在不在包里"、问"SVT/streaming 数据有多大"、需要资源类型分布报告或入包 audit。即使没明确说 JNFS，只要意图是分析 JN 引擎 build 产物（含 .idx/.data 对、`StandaloneWindows64_xxx_full.json` 这类 manifest）的资源构成或入包情况都应触发。
+description: JNFS 包体解析和包体资源检查。核对资源入包、资源缺失、资源版本对应的 Build Manifest 资源清单与 .idx/.data 包映射，按 AssetPath 查包，统计虚拟纹理 Granite SVT（GTS、GTP）及 Streaming 占用。支持 Markdown、Excel 报告和按授权导入飞书。
 ---
 
 # JNFS Package Inspect
+
+**事故只读调查**先核实构建和资源版本，只用已有且获准读取的 Manifest 和索引，执行下方 `lookup`。不要默认生成报告或导入飞书。新增远程读取、下载、解压、写文件和外发分别核对授权。
+
+Granite / SVT 的 BuildSVT.log 只提供材质、TextureStack、GTS 和 GTP 线索。用同版清单核对 InternalPath、FileSize 和 Hash，AssetPath 为空时直接查清单。查索引时核对 `jnfs_verified` 及跳过文件的警告。脚本返回首个关联的 .idx，不读取 .data 内容，也不解析 GTS / GTP 二进制。实际文件长度、物理区间、整文件哈希和内部校验均需另证。
 
 解析 JN 引擎 JNFS 包体 + build manifest JSON，做两件事：
 
@@ -30,7 +34,7 @@ JNFS DataEntry.contentHash┘  ── join key, 双方一致
 JNFS FileEntry.contentHash   ── 同一个 hash, 多个 FileEntry 可指向同一 DataEntry (去重)
 ```
 
-**重要不变量**：manifest 总条目数 == JNFS 所有 .idx 的 file_entry 总数（去重前）。验证时拿这个数对一下，对得上说明 manifest 完整。
+可对照 manifest 总条目数与 JNFS 所有 .idx 的 file_entry 总数（去重前）。条数一致仍需核对具体文件的映射。
 
 ## Inputs
 
@@ -97,7 +101,7 @@ python scripts/jnfs_inspect.py lookup <manifest.json> \
 [OUT] Assets/Res/Foo/Bar.prefab   (AssetPath not in manifest)
 ```
 
-退出码：所有 AssetPath 都在包里返回 0；任意一个不在返回 1（方便 CI / 脚本批量校验）。
+退出码 0 仅表示所有 AssetPath 在清单内，任一未找到返回 1。索引核对结果另看 `jnfs_verified`。
 
 `--json` 切换为机器可读输出。
 

@@ -3,6 +3,7 @@
 import argparse
 import json
 import os
+import re
 import sys
 import tomllib
 from pathlib import Path
@@ -86,44 +87,70 @@ def read_frontmatter(path: Path) -> dict:
     return {}
 
 
-def find_skills(root: Path, excluded: set[str], rules: list[dict], args: argparse.Namespace) -> list[dict]:
-    requested = args.name.removeprefix("$").casefold() if args.name else None
-    terms = {word.strip().casefold() for word in args.keywords or [] if word.strip()}
-    ranked = []
-    for entry in sorted(root.glob("*/SKILL.md")):
-        path = entry.resolve()
-        if not path.is_relative_to(root):
-            continue
-        try:
-            metadata = read_frontmatter(path)
-            name = metadata.get("name")
-            description = metadata.get("description")
-            if not isinstance(name, str) or not isinstance(description, str):
-                continue
-            key = name.casefold()
-            if key == "find-local-skill" or key in excluded or not is_enabled(name, path, rules):
-                continue
-            if requested:
-                if key != requested:
-                    continue
-                score = (1, 1)
-            else:
-                text = description.casefold()
-                score = (sum(word in key or word in text for word in terms), sum(word in key for word in terms))
-                if not score[0]:
-                    continue
-                interface = path.parent / "agents" / "openai.yaml"
-                if interface.is_file():
-                    policy = (yaml.safe_load(interface.read_text(encoding="utf-8-sig")) or {}).get("policy", {})
-                    if policy.get("allow_implicit_invocation") is False:
-                        continue
-        except (OSError, UnicodeError, yaml.YAMLError, AttributeError):
-            print(f"Skipped unreadable skill metadata: {entry}", file=sys.stderr)
-            continue
-        ranked.append((score, name, {"name": name, "description": description, "path": str(path)}))
+def keywords(words):
+    return {part.strip().casefold() for word in words or []
+            for part in re.split("[、，]", word) if part.strip()}
 
-    ranked.sort(key=lambda item: (-item[0][0], -item[0][1], item[1]))
-    return [item[2] for item in ranked[:args.limit]]
+
+def implicit_allowed(metadata, path):
+    if metadata.get("disable-model-invocation"):
+        return False
+    interface = path.parent / "agents" / "openai.yaml"
+    if not interface.is_file():
+        return True
+    config = yaml.safe_load(interface.read_text(encoding="utf-8-sig")) or {}
+    allowed = config.get("policy", {}).get("allow_implicit_invocation", True)
+    if not isinstance(allowed, bool):
+        raise ValueError("Invalid invocation policy")
+    return allowed
+
+
+def find_skills(root: Path, excluded: set[str], rules: list[dict], args: argparse.Namespace,
+                fallback: Path | None = None) -> list[dict]:
+    requested = args.name.removeprefix("$").casefold() if args.name else None
+    terms = keywords(args.keywords)
+    # Reserve names before filtering. A shadowed copy cannot supply extra keywords
+    # or revive an excluded, explicit-only or unreadable shared entry.
+    seen, blocked, ranked = set(), excluded | {"find-local-skill"}, []
+    for priority, folder in enumerate([root, fallback] if fallback else [root]):
+        base = folder.resolve(strict=True)
+        for entry in sorted(base.glob("*/SKILL.md")):
+            key = entry.parent.name.casefold()
+            try:
+                path = entry.resolve(strict=True)
+                if not path.is_relative_to(base):
+                    continue
+                metadata = read_frontmatter(path)
+                name = metadata.get("name")
+                description = metadata.get("description")
+                if not isinstance(name, str) or not name.strip():
+                    raise ValueError
+                key = name.casefold()
+                if not is_enabled(name, path, rules):
+                    blocked.add(key)
+                if key in seen or path in seen:
+                    continue
+                seen.update((key, path))
+                if not isinstance(description, str) or not description.strip():
+                    raise ValueError
+                if key in blocked or (requested and key != requested):
+                    continue
+                matches = 1
+                if not requested:
+                    text = description.casefold()
+                    matches = sum(word in key or word in text for word in terms)
+                    if not matches or not implicit_allowed(metadata, path):
+                        continue
+            except (OSError, ValueError, yaml.YAMLError, AttributeError):
+                seen.add(key)
+                print(f"Skipped unreadable skill metadata (coverage incomplete): {entry}", file=sys.stderr)
+                continue
+            score = (key not in terms, -matches, -sum(word in key for word in terms), priority, name)
+            hit = {"name": name, "description": description, "path": str(folder / path.relative_to(base))}
+            ranked.append((score, key, hit))
+
+    ranked.sort(key=lambda row: row[0])
+    return [hit for _, key, hit in ranked if key not in blocked][:args.limit]
 
 
 def main() -> int:

@@ -1,9 +1,25 @@
 ---
 name: alfred-issue-analysis
-description: Inspect Alfred build status and download logs and artifacts using Alfred OpenAPI token authentication. Diagnose JN Workflow or Jenkins build failures from stage logs, Workspace files, and local log scanning.
+description: Alfred / JN Workflow / Jenkins 打包流程、打包任务、打包日志、构建记录、构建产物 Artifacts、构建版本、构建参数、构建失败、构建号和引擎版本追溯。Inspect status, diagnose build failures and retrieve authorized logs and artifacts via Alfred OpenAPI.
 ---
 
 # Alfred 问题分析
+
+## 事故包追溯
+
+从[ADP 只读查询](../adp-issue-analysis/SKILL.md)已核实的 App ID、包名和 `alfred_build_url` 或其他明确关联标识定位 Job Path 和 Build ID。按下方 OpenAPI 方法查该构建与 Artifacts 列表。构建号缺失时按记录交叉核对分支、时间、平台与构建参数，保留歧义。只记录可验证的引擎 Git Revision、项目 P4 CL、资源版本、Manifest 和 BuildSVT.log 位置。不要用最新成功构建替代事故包。
+
+T3 PC 追溯时从 ADP 的 `alfred_identity` 取得候选，核对响应中的 `job.name` 和 `buildId`。从内层 `payload.__TAGS__` 提取 ADP App ID 和 P4 版本，与来源反向核对。按需对照 `payload.__PARAMETERS__` 中的分支，空值不作证据。构建详情成功但 Artifacts 返回 404 时，单独记录目录不可访问，不能推定构建失败或产物从未生成。
+
+元数据调查只查记录和产物目录。下文的远程日志、文件读取、下载、解压及浏览器操作须在原授权内。不要自动重建、重试或停止任务。只向 Alfred OpenAPI 发送 Alfred 凭据。构建成功、产物存在、上传 ADP、资源发布、事故设备安装须分别举证。报告隐藏临时链接、凭据及敏感参数。
+
+### T3 Windows 引擎 Git Revision
+
+已有 ADP App ID 且已获日志和 P4 读取授权时，先用 [ADP 引擎追溯脚本](../adp-issue-analysis/SKILL.md#从-app-id-查引擎提交)。同一引擎流按平台分别上传，Mac 构建的上一条提交可能是 Windows 构建。用同流历史作对照，最终按平台文件确认，不能直接取相邻 CL 或假定两个平台的 SHA 一致。
+
+1. 获准读日志时，从打包构建的「更新P4」和「Unity打包」阶段核对项目 CL、实际引擎目录和同步版本。默认目录按当时的项目流映射核对 `unity/...` 导入源，独立 UnityBuild 目录按日志中的覆盖分支和同步 CL 核对。流水线脚本的 checkout 和共享库的 SHA 不能作为引擎提交。
+2. ADP 的 `stream_unity_changelist_id` 可能指向同流的 Mac 构建。用只读 `p4 files` 在已核实的同步 CL 查询 `WindowsEditor/Unity.exe` 和对应 `WindowsStandaloneSupport/Variations/<变体>/UnityPlayer.dll` 的最后变更。分别核对，若不一致则报告各自来源。用 `p4 describe -s` 从实际 Windows 文件 CL 的提交说明提取 Git 分支、完整 revision 和构建号。
+3. 按提交说明定位[引擎构建](../unity-engine-build/SKILL.md)。在对应 Windows 构建记录中找「更新unitysrc」和「提交P4 workspace」的实际节点 ID，比对前者的 `GIT_REVISION`、后者的 `git revision` 及文件 CL 提交说明。历史日志 404 时单列 P4 依据及缺失环节。只摘录必要标识，不回显完整日志或环境变量。
 
 ## Access and job identity
 

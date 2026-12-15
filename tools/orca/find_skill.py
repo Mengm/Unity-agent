@@ -16,30 +16,17 @@ def lookup(workspace, scope, mode, terms):
     if root != shared.resolve():
         raise SystemExit("Shared checkout differs from the configured finder; check scope")
     exact = mode == "--name"
-    args = SimpleNamespace(name=terms[0] if exact else None, keywords=[] if exact else terms, limit=None)
-    roots = [project, shared] if scope == "t3" else [shared]
-    rules = f["read_codex_rules"](roots[0].parents[1])
-    seen, hits = set(), []
-    words = {w.strip().casefold() for w in terms if w.strip()}
-    for folder in roots:
-        base = folder.resolve(strict=True)
-        for hit in f["find_skills"](base, excluded, rules, args):
-            path = Path(hit["path"]).resolve(strict=True)
-            key = hit["name"].casefold()
-            if path in seen or key in seen:
-                continue
-            seen.update((path, key))
-            if not exact and f["read_frontmatter"](path).get("disable-model-invocation"):
-                continue
-            text = hit["description"].casefold()
-            score = (key in words, sum(w in key or w in text for w in words), sum(w in key for w in words))
-            hit["path"] = (folder / path.relative_to(base)).as_posix()
-            hit["description"] = hit["description"][:180]
-            hits.append((score, hit))
-        if exact and hits:
-            break
-    hits.sort(key=lambda row: row[0], reverse=True)
-    return [hit for _, hit in hits[:1 if exact else 3]]
+    if not exact and not 1 <= len(f["keywords"](terms)) <= 4:
+        raise ValueError("Expected 1-4 keywords")
+    args = SimpleNamespace(name=terms[0] if exact else None, keywords=[] if exact else terms,
+                           limit=1 if exact else 3)
+    fallback = project if scope == "t3" else None
+    rules = f["read_codex_rules"]((fallback or shared).parents[1])
+    hits = f["find_skills"](shared, excluded, rules, args, fallback=fallback)
+    for hit in hits:
+        hit["path"] = Path(hit["path"]).as_posix()
+        hit["description"] = hit["description"][:180]
+    return hits
 
 
 def main():

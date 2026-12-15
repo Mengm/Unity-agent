@@ -47,6 +47,7 @@ def render(workspace):
 
 def probe(workspace):
     for scope, name, root in (("shared", "jnpm-cli", ROOT / ".agents/skills"),
+                              ("t3", "download-run-pc-zip", ROOT / ".agents/skills"),
                               ("t3", "issue-detail", workspace / "Project-T3/.claude/skills")):
         result = subprocess.run([*command(workspace), scope, "--name", name],
                                 stdout=subprocess.PIPE, encoding="utf-8", timeout=60)
