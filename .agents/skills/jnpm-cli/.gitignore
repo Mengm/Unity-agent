@@ -3,4 +3,5 @@
 *.credential.json
 *.key
 *.enc
+!/unity-workflow.enc
 *.log

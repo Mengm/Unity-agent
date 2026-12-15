@@ -21,7 +21,7 @@ https://workflow.jn.bytedance.net/adp/projects/t3/apps/138255
 
 ## ADP OpenAPI
 
-Use the [shared ADP helper](../download-install-apk/scripts/download_adp_file.ps1) from the matching `download-install-apk` skill. Both clients use the same ADP Token. The helper reads only the current Windows user’s DPAPI-protected `adp` entry in `~/.agents/credentials/unity-workflow.json`. For initial setup or migration, follow [workflow credentials](../jnpm-cli/references/credentials.md). Keep secrets and temporary URLs out of prompts, command arguments, files under version control and logs. JNPM and Alfred credentials are scoped to their own services.
+Use the [shared ADP helper](../download-install-apk/scripts/download_adp_file.ps1) from the matching `download-install-apk` skill. Both clients use the same ADP Token. The helper uses the sibling `jnpm-cli` Skill to read the encrypted `adp` entry with a separate per-user key. For initial setup or migration, follow [workflow credentials](../jnpm-cli/references/credentials.md). Keep secrets and temporary URLs out of prompts, command arguments, files under version control and logs. JNPM and Alfred credentials are scoped to their own services.
 
 Set `$SkillDir` to the directory containing this SKILL.md. Use the requested ADP page or `-AppId`. Use the default page only for the documented T3 case. First list active ZIPs. If the user supplied a filename, match it exactly. Otherwise select only an unambiguous PC package. Pass `-FileId` when names collide.
 

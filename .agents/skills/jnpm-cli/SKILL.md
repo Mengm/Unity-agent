@@ -20,7 +20,7 @@ python -B -X utf8 $cli call getIssue --args-json '{"issue_id":824388}'
 
 ## 凭据和换机
 
-仅使用当前 Windows 用户的加密 Skill 配置 `~/.agents/credentials/unity-workflow.json` 中的 `jnpm` 项。正常调用不搜索其他工程、环境变量或历史聊天。首次安装或换机按 [凭据迁移](references/credentials.md) 操作。不要在对话、命令参数或版本库中放入 Token。
+优先读取 Skill 目录的 `unity-workflow.enc`，密钥固定在 `~/.agents/credentials/unity-workflow.key`。换机及更新见[凭据说明](references/credentials.md)。仅指定密文可随 Git 同步，禁止在对话、参数、日志和版本库中放入明文 Token 或密钥。
 
 ## 写入边界
 

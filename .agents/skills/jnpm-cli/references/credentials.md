@@ -1,40 +1,40 @@
 # Windows 凭据与换机
 
-解压独立发行包后，在含有 `jnpm.exe` 和 `config.json` 的目录运行以下命令。便携版自带 Python 运行时，保留两个文件的相对位置。默认项目 ID 为 5029，使用其他项目时先核对配置。内网 API 需要公司网络权限。
+## 在新机器上使用 Git 同步的 Token
+
+1. 拉取包含 `jnpm-cli/unity-workflow.enc` 的分支。JNPM、Alfred 和 ADP 共用这份 Fernet 加密包。飞书提醒的 `JNPM_ROBOT_TOKEN` 单独配置。
+2. 通过可信的独立渠道，将原机器的 `%USERPROFILE%\.agents\credentials\unity-workflow.key` 复制到新机器当前用户的相同位置。限制为仅本人可读。不要重新生成密钥，也无需复制旧 JSON。
+3. 在仓库根目录使用 Windows Python 3.11+ 安装依赖并验证。Alfred 和 ADP 的 PowerShell 脚本使用 PATH 上的同一个 Python，请保留相邻的 `jnpm-cli` 目录。
 
 ```powershell
-.\jnpm.exe list-tools
-.\jnpm.exe credentials status
-.\jnpm.exe call getCurrentUser --args-json '{}'
+python -m pip install -r .agents/skills/jnpm-cli/requirements.txt
+$cli = '.agents/skills/jnpm-cli/scripts/jnpm.py'
+python -B -X utf8 $cli credentials status
 ```
 
-使用源码时，在 Skill 目录执行 `python -m pip install -r requirements.txt`，将命令中的 `.\jnpm.exe` 换成 `python -B -X utf8 scripts/jnpm.py`。构建发行包需在 Windows x64 Python 3.11+ 虚拟环境额外安装 `pyinstaller>=6.12,<7`，然后执行 `python scripts/build_windows.py <新的输出.zip>`。
+看到 `source git` 和三个 `configured` 表示本地解密成功。之后执行 `git pull`，下次调用即读取新密文。内网权限可用 `python -B -X utf8 $cli call getCurrentUser --args-json '{}'` 单独确认。
 
-## 首次配置
+只有密文和独立密钥同时存在才启用共享模式。两者齐全但验证失败时停止，检查分支和密钥是否配套。未启用共享模式时仍可使用本机 DPAPI 配置 `~/.agents/credentials/unity-workflow.json`，它不会随 Git 更新。
 
-仅为需要的服务执行相应的命令。在本机交互终端按提示输入，Token 不回显。已有配置需要轮换时加 `--replace`。仅在用户明确指定旧凭据文件时使用 `--from-file` 导入。
+## 更新共享 Token
+
+先拉取最新分支，再在本机交互终端运行下面的命令。按需把 `jnpm` 换成 `alfred` 或 `adp`。Alfred 另需用户名。输入 Token 时不回显。
 
 ```powershell
-.\jnpm.exe credentials set jnpm
-.\jnpm.exe credentials set alfred
-.\jnpm.exe credentials set adp
+python -B -X utf8 $cli credentials set jnpm --shared --replace
+python -B -X utf8 $cli credentials status
+git add -- .agents/skills/jnpm-cli/unity-workflow.enc
 ```
 
-各服务只读当前 Windows 用户 `~/.agents/credentials/unity-workflow.json` 中自己的 DPAPI 加密项。直接复制这个文件到其他机器无法解密。状态检查验证本地解密，联网权限需另做只读查询。
+核对后提交并推送。命令沿用已有密钥，仅更新密文。二进制冲突时先取回最新密文，再重新录入本次变更。持有密钥的人可解密该密钥对应的历史版本，密钥泄露时应同时更换各服务 Token 和密钥。禁止将明文、密钥、临时导出包写入 Git、聊天、日志或发行包。
 
-## 换机
+## 本机模式与独立发行包
 
-源机器把已配置的服务一起导出。两个目标目录应已存在，文件名必须未被占用。请使用 Git 仓库以外的路径。
+本机模式用 `credentials set jnpm` 等命令初始化，轮换时加 `--replace`。仅在用户明确指定旧凭据文件时使用 `--from-file`。旧版导出、导入仍可用于离线迁移，使用仓库外的新文件名，导出密钥另行保存。共享模式下不要用 import 覆盖本机值。
 
 ```powershell
-.\jnpm.exe credentials export --bundle "$HOME/Documents/Unity-Skill-Tokens.enc" --key "$HOME/.agents/credentials/unity-workflow.key"
+.\jnpm.exe credentials export --bundle "$HOME/Documents/backup.enc" --key "$HOME/.agents/credentials/backup.key"
+.\jnpm.exe credentials import --bundle "$HOME/Documents/backup.enc" --key "$HOME/.agents/credentials/backup.key"
 ```
 
-将加密包和密钥分开安全传输到新机器，密钥仅限本人读取。按实际保存位置替换路径，一次导入所有服务。导入时会校验完整性，并用新机器当前用户的 DPAPI 重新加密。已有不同凭据时仅在确认轮换后加 `--replace`。
-
-```powershell
-.\jnpm.exe credentials import --bundle "$HOME/Documents/Unity-Skill-Tokens.enc" --key "$HOME/.agents/credentials/unity-workflow.key"
-.\jnpm.exe credentials status
-```
-
-导入并核验后，妥善保管或销毁临时密钥。禁止将凭据、密钥或迁移包加入 Git、聊天或发行包。飞书提醒另需 `JNPM_ROBOT_TOKEN`，此配置不包含机器人密钥。
+新构建的独立版在 `jnpm.exe` 旁查找 `config.json` 和可选的 `unity-workflow.enc`。发行包不附带密文和密钥，旧版 exe 不支持直接读取 Git 密文。默认项目为 T3（5029）。构建时在 Windows x64 Python 3.11+ 虚拟环境中安装 requirements.txt 和 `pyinstaller>=6.12,<7`，在 Skill 目录执行 `python scripts/build_windows.py <新的输出.zip>`。

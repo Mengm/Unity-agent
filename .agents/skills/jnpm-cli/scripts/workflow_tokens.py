@@ -10,6 +10,9 @@ import sys
 import tempfile
 
 STORE = Path.home() / ".agents" / "credentials" / "unity-workflow.json"
+KEY = STORE.with_suffix(".key")
+ROOT = Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parents[1]
+BUNDLE = ROOT / "unity-workflow.enc"
 NAMES = ("alfred", "adp", "jnpm")
 
 
@@ -23,7 +26,40 @@ def validate(name, value):
     return value
 
 
-def read_config():
+def shared_enabled():
+    return BUNDLE.is_file() and KEY.is_file()
+
+
+def unpack(bundle, keyfile):
+    from cryptography.fernet import Fernet
+    try:
+        cipher = Fernet(keyfile.read_bytes().strip())
+        values = json.loads(cipher.decrypt(bundle.read_bytes()))
+        if not isinstance(values, dict) or not values:
+            raise ValueError()
+        return cipher, {name: validate(name, value) for name, value in values.items()}
+    except Exception:
+        raise RuntimeError("Cannot verify encrypted workflow bundle. Check the bundle and independent key.") from None
+
+
+def update_shared(name, value, replace):
+    cipher, values = unpack(BUNDLE, KEY)
+    if values.get(name) == validate(name, value):
+        return
+    if name in values and not replace:
+        raise ValueError(f"{name} already configured. Use --replace to rotate it.")
+    values[name] = value
+    encrypted = cipher.encrypt(json.dumps(values).encode())
+    with tempfile.NamedTemporaryFile(dir=BUNDLE.parent, delete=False) as f:
+        tmp = Path(f.name)
+    try:
+        tmp.write_bytes(encrypted)
+        os.replace(tmp, BUNDLE)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def read_local():
     if not STORE.exists():
         return {}
     config = json.loads(STORE.read_text(encoding="utf-8-sig"))
@@ -34,8 +70,10 @@ def read_config():
 
 def read_token(name):
     try:
+        if shared_enabled():
+            return unpack(BUNDLE, KEY)[1][name]
         import win32crypt
-        encrypted = base64.b64decode(read_config()[name], validate=True)
+        encrypted = base64.b64decode(read_local()[name], validate=True)
         raw = win32crypt.CryptUnprotectData(encrypted, None, None, None, 1)[1]
         return validate(name, raw.decode("utf-8"))
     except Exception:
@@ -43,8 +81,10 @@ def read_token(name):
 
 
 def save(values, replace=False):
+    if shared_enabled():
+        raise ValueError("Shared bundle active. Use credentials set NAME --shared to edit the ciphertext.")
     import win32crypt
-    existing = read_config()
+    existing = read_local()
     for name, value in values.items():
         raw = validate(name, value).encode("utf-8")
         if name in existing and not replace:
@@ -109,7 +149,7 @@ def transfer(args):
         if any((p / ".git").is_file() or (p / ".git/HEAD").is_file()
                for path in (bundle, keyfile) for p in path.parents):
             raise ValueError("Export outside the repository.")
-        values = {name: read_token(name) for name in read_config()}
+        values = unpack(BUNDLE, KEY)[1] if shared_enabled() else {name: read_token(name) for name in read_local()}
         if not values:
             raise ValueError("No configured tokens")
         key = Fernet.generate_key()
@@ -118,10 +158,7 @@ def transfer(args):
             out.write(ciphertext)
         write_key(keyfile, key)
     else:
-        data = Fernet(keyfile.read_bytes().strip()).decrypt(bundle.read_bytes())
-        values = json.loads(data)
-        if not isinstance(values, dict) or not values or not set(values).issubset(NAMES):
-            raise ValueError("Invalid migration bundle")
+        _, values = unpack(bundle, keyfile)
         save(values, args.replace)
     print(args.action, ", ".join(sorted(values)))
 
@@ -130,8 +167,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="action", required=True)
     commands.add_parser("status")
+    bridge = commands.add_parser("powershell", help="Pass a DPAPI-protected value to the PowerShell helpers")
+    bridge.add_argument("name", choices=("alfred", "adp"))
     edit = commands.add_parser("set")
     edit.add_argument("name", choices=NAMES)
+    edit.add_argument("--shared", action="store_true", help="Update the Git ciphertext with the existing external key")
     edit.add_argument("--from-file", type=Path, help="Explicit migration source")
     for action in ("export", "import"):
         x = commands.add_parser(action)
@@ -141,15 +181,29 @@ def main():
             x.add_argument("--replace", action="store_true")
     edit.add_argument("--replace", action="store_true")
     args = parser.parse_args()
-    if args.action == "status":
-        config = read_config()
+    if args.action == "powershell":
+        import win32crypt
+        if sys.stdout.isatty() or not shared_enabled():
+            raise RuntimeError("Expected a PowerShell pipe and a configured shared bundle.")
+        value = unpack(BUNDLE, KEY)[1][args.name]
+        protected = win32crypt.CryptProtectData(value.encode(), None, None, None, None, 1)
+        print(base64.b64encode(protected).decode("ascii"))
+    elif args.action == "status":
+        shared = shared_enabled()
+        print("source", "git" if shared else "local DPAPI")
+        if BUNDLE.is_file() and not KEY.is_file():
+            print("Shared key missing: ~/.agents/credentials/unity-workflow.key")
+        config = unpack(BUNDLE, KEY)[1] if shared else read_local()
         for name in NAMES:
             if name not in config:
                 print(name, "missing")
             else:
-                read_token(name)
+                if not shared:
+                    read_token(name)
                 print(name, "configured")
     elif args.action == "set":
+        if args.shared != shared_enabled():
+            raise ValueError("Shared mode requires --shared, the repository bundle and its external key.")
         if args.from_file:
             value = from_source(args.name, args.from_file)
         else:
@@ -160,7 +214,10 @@ def main():
             value = getpass.getpass(f"{args.name} token: ").strip()
             if args.name == "alfred":
                 value = base64.b64encode((user + ":" + value).encode()).decode()
-        save({args.name: value}, args.replace)
+        if args.shared:
+            update_shared(args.name, value, args.replace)
+        else:
+            save({args.name: value}, args.replace)
         print(args.name, "configured")
     else:
         transfer(args)

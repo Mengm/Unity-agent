@@ -33,15 +33,10 @@ if ($PSCmdlet.ParameterSetName -eq 'Download' -and
 }
 
 try {
-    Add-Type -AssemblyName System.Security
-    $store = Join-Path $env:USERPROFILE '.agents/credentials/unity-workflow.json'
-    $config = [IO.File]::ReadAllText($store) | ConvertFrom-Json -ErrorAction Stop
-    if ($config.version -ne 1) { throw 'Unknown credential format' }
-    $blob = [Convert]::FromBase64String($config.protected.adp)
-    $token = [Text.Encoding]::UTF8.GetString([Security.Cryptography.ProtectedData]::Unprotect(
-        $blob, $null, [Security.Cryptography.DataProtectionScope]::CurrentUser))
+    . (Join-Path $PSScriptRoot '../../jnpm-cli/scripts/workflow-token.ps1')
+    $token = Get-WorkflowToken -Name adp
 } catch {
-    throw 'Run jnpm credentials set adp or import the encrypted workflow bundle.'
+    throw 'Check workflow key and jnpm credentials status, or run jnpm credentials set adp for local mode.'
 }
 if ($token -isnot [string] -or [string]::IsNullOrWhiteSpace($token) -or $token -match '[\r\n]') {
     throw 'The ADP token must be a nonempty, single-line value.'

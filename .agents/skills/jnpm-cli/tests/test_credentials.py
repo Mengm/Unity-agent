@@ -1,12 +1,84 @@
 import base64
+import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
 
 ENTRY = Path(__file__).resolve().parents[1] / "scripts" / "jnpm.py"
+
+
+class SharedCredentials(unittest.TestCase):
+    def test_shared_rotation_and_invalid_bundle(self):
+        from cryptography.fernet import Fernet
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            key = Fernet.generate_key()
+            cipher = Fernet(key)
+            values = {"jnpm": "fixture-secret", "adp": "fixture-secret-adp",
+                      "alfred": base64.b64encode(b"user:fixture-secret").decode()}
+            first, second = root / "first", root / "second"
+            for machine in (first, second):
+                scripts = machine / "repo/scripts"
+                scripts.mkdir(parents=True)
+                for filename in ("jnpm.py", "workflow_tokens.py", "workflow-token.ps1"):
+                    shutil.copyfile(ENTRY.parent / filename, scripts / filename)
+                credentials = machine / ".agents/credentials"
+                credentials.mkdir(parents=True)
+                (credentials / "unity-workflow.key").write_bytes(key)
+
+            def invoke(machine, *args, success=True):
+                result = subprocess.run(
+                    [sys.executable, "-B", str(machine / "repo/scripts/jnpm.py"), "credentials", *args],
+                    cwd=root, env=dict(os.environ, HOME=str(machine), USERPROFILE=str(machine)),
+                    capture_output=True, text=True, timeout=30)
+                self.assertNotIn("fixture-secret", result.stdout + result.stderr)
+                self.assertEqual(result.returncode == 0, success, result.stderr)
+                return result.stdout
+
+            bundle = first / "repo/unity-workflow.enc"
+            replica = second / "repo/unity-workflow.enc"
+            bundle.write_bytes(cipher.encrypt(json.dumps(values).encode()))
+            shutil.copyfile(bundle, replica)
+            self.assertIn("source git", invoke(second, "status"))
+            new = first / "new.txt"
+            new.write_text("fixture-secret-new", encoding="utf-8")
+            edit = ("set", "adp", "--from-file", str(new))
+            invoke(first, *edit, success=False)
+            invoke(first, *edit, "--shared", success=False)
+            invoke(first, *edit, "--shared", "--replace")
+            self.assertNotIn(b"fixture-secret", bundle.read_bytes())
+            self.assertNotIn(key, bundle.read_bytes())
+            self.assertNotEqual(bundle.read_bytes(), replica.read_bytes())
+            shutil.copyfile(bundle, replica)
+            values["adp"] = "fixture-secret-new"
+            self.assertEqual(json.loads(cipher.decrypt(replica.read_bytes())), values)
+            self.assertEqual(invoke(second, "status").count("configured"), 3)
+            self.assertFalse((second / ".agents/credentials/unity-workflow.json").exists())
+            if sys.platform == "win32":
+                for shell in ("powershell.exe", "pwsh.exe"):
+                    if not shutil.which(shell):
+                        continue
+                    result = subprocess.run([shell, "-NoProfile", "-NonInteractive",
+                        "-ExecutionPolicy", "RemoteSigned", "-Command",
+                        "$ErrorActionPreference='Stop'; . ./repo/scripts/workflow-token.ps1; "
+                        "if ((Get-WorkflowToken adp) -cne 'fixture-secret-new') {exit 1}; "
+                        "if ((Get-WorkflowToken alfred) -cne '" + values["alfred"] + "') {exit 1}"],
+                        cwd=second, capture_output=True, timeout=30,
+                        env=dict(os.environ, USERPROFILE=str(second), HOME=str(second),
+                                 PATH=str(Path(sys.executable).parent) + os.pathsep + os.environ["PATH"]))
+                    self.assertEqual(result.returncode, 0, shell)
+                    self.assertEqual(result.stdout.strip(), b"")
+            local = second / ".agents/credentials"
+            (local / "unity-workflow.json").write_text('{"version":1,"protected":{}}')
+            (local / "unity-workflow.key").write_bytes(Fernet.generate_key())
+            invoke(second, "status", success=False)
+            (local / "unity-workflow.key").write_bytes(key)
+            replica.write_bytes(replica.read_bytes()[:-8])
+            invoke(second, "status", success=False)
 
 
 @unittest.skipUnless(sys.platform == "win32", "Windows DPAPI")
