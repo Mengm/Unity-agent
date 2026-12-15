@@ -1,20 +1,19 @@
 # Setup：Orca Bot 按需发现 Unity-agent 与 T3 技能
 
-适用于 Windows 上的 Orca `claudeCode` Bot。Bot 只注册一个 `find-local-skill` 入口。已知任务直接走原有路由；只有查找技能或缺少明确流程时才查询本地库。检索时由本机 Python 读取技能元数据，不把整个技能目录或正文注入聊天。
+适用于 Windows 上已有的本机 Orca Claude Code Bot。安装器只为目标 Bot 添加一个 `find-local-skill` 入口。已知任务沿用原有路由，查找技能或缺少明确流程时才读取本地技能元数据。
 
 ## 1. 核对环境
 
-- Python 3.11+ 和同一解释器可导入的 PyYAML。使用 Git Bash，执行 `python -P -B -X utf8 -c 'import sys, yaml; print(sys.version.split()[0], yaml.__version__)'`。此处使用 `-P` 而非 `-I`，以便发现安装在用户目录的 PyYAML。
-- 共享库：`F:/Agents/Unity-agent/.agents/skills`。必须存在 `find-local-skill/scripts/find_local_skill.py`，并提供 `read_settings`、`read_codex_rules`、`read_frontmatter`、`find_skills`。Bot 复用这些函数；原脚本的 CLI 本身不接受 `t3` 或 `shared` 参数。
-- T3 库：`F:/T3-FullStack/Project-T3/.claude/skills`，仅 `t3` 模式需要。先核实工作区联接指向已授权的项目。
-- 可选配置：`~/.agents/find-local-skill.json`。若文件存在，`repository` 应为共享库的仓库根 `F:/Agents/Unity-agent`，不是 `.agents/skills` 子目录。保留已有 `excluded_names`。若实际路径不同，在授权范围内统一配置和入口中的路径；不要把另一个检出当作回退来源。
+- 使用 Python 3.11+ 和 PyYAML。安装器将所用解释器和查找脚本的路径写入 Bot 版 `SKILL.md`，供 Git Bash 调用。
+- `tools/orca/find_skill.py` 从自身所在的 Unity-agent 检出定位 `.agents/skills`。可选的 `~/.agents/find-local-skill.json` 中的 `repository` 应指向同一仓库根目录，保留已有 `excluded_names`。
+- 工作区依次取 `JNPM_LOOP_WORKSPACE`、`~/orca/jnpm-adapter/workspace.json` 的 `workspace`、本仓库下的 `T3-FullStack`。T3 库位于工作区的 `Project-T3/.claude/skills`。确认项目联接指向已授权的目录。
 
 ## 2. 接入 Bot
 
-1. 在 Orca 确认目标 Bot 的主目录。默认位置为 `%USERPROFILE%\.orca\bots\claudecode`。
-2. 将本说明及同目录的 **Bot 版** `SKILL.md` 放到 `<Bot 主目录>/skills/find-local-skill/`。若已有版本，先备份到技能目录外并查看差异。共享库中的同名 `SKILL.md` 不是此双库入口，不要相互覆盖。
-3. 让 Orca 管理宿主链接。**Do not edit generated skill links or register the two libraries wholesale.** 不需要修改 `SOUL.md`、全局 Claude 配置或两个项目的源码。
-4. 检查 `orca skills installed --json` 中包含支持 `claude` 的 `find-local-skill`。个人 `agent-skills` 目录里有同名条目不代表 Bot 入口已生效。用新聊天中的 `/find-local-skill` 验证实际加载的是 Bot 版双库说明。若当前聊天仍显示旧版，先核对链接目标，再用新聊天复核。
+1. 默认匹配“Unity工程协调官”。自定义名称请在 PowerShell 设置 `$env:JNPM_ORCA_BOT = '实际名称'`。安装器按 `~/.orca/bots/*/bot.json` 匹配本机 Claude Bot，不依赖目录名。未指定且没有默认 Bot 时跳过此项。
+2. 在 Unity-agent 根目录运行 `.\setup.bat` 预览。检查路径，需要更新时先比较已有文件。运行 `.\setup.bat --apply` 生成 `<Bot 主目录>/skills/find-local-skill/` 下的 `SKILL.md` 和 `SETUP.md`。四端安装也执行此步骤。不要直接复制未渲染的模板。
+3. 用 `.\setup.bat --check` 核对本地内容。用 `.\setup.bat --check-bot` 额外核对在线 Bot 身份、工作区登记及 Orca 管理的 Claude 技能联接。两者都验证共享库的 `jnpm-cli` 和 T3 的 `issue-detail` 返回路径，不执行匹配的技能。
+4. 新开 Bot 聊天验收。仅凭 `orca skills installed --json` 中的同名共享库条目无法确认 Bot 已加载双库入口。不要手动改写宿主联接、注册整个技能库或修改 `SOUL.md`。
 
 ## 3. 只读验收
 
@@ -32,4 +31,4 @@
 
 - `Skipped unreadable skill metadata` 表示该条目未纳入检索。检查提示中的文件及 YAML 格式，不要为补全结果而绕过禁用规则。
 - Python 依赖错误、库路径不符或共享查找器接口变化时停止，核对依赖与路径后再验收。共享库升级后重新运行上述用例。
-- 回退时只恢复之前的 Bot 版目录；首次安装则将该目录移出 Bot 的 `skills/`。不要删除共享库、项目技能或用户配置。新开聊天验证回退结果。
+- 仓库、解释器或工作区移动后重新预览并安装。升级时原目录备份到 `<Bot 主目录>/find-local-skill-backup-<时间>/`。回退时将当前入口移出 `skills/`，按需将备份恢复到原位，再新开聊天验证。

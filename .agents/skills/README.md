@@ -61,7 +61,7 @@ lark-cli auth status --json --verify
 
 ## 四端安装与升级
 
-**只安装 Claude Code 角色**：在 Windows 仓库根目录先运行 `.\setup.bat` 预览，确认后执行 `.\setup.bat --apply` 和 `.\setup.bat --check`。这三个命令分别对应 `scripts/install_links.py --claude-agents` 的 `--dry-run`、`--install` 和 `--check`。仅检查并联接 8 个角色，不扫描、安装或归档技能，不替换现有角色目录。详见[安装入口](../../README.md)。以下全量步骤仅供需要四端联接时使用。
+**Claude Code 和 Orca** 在 Windows 仓库根目录先运行 `.\setup.bat` 预览，确认后执行 `.\setup.bat --apply` 和 `.\setup.bat --check`。该流程和以下四端流程都会为已配置的本机 Claude Bot 生成 [find-local-skill 双库入口](../../tools/orca/templates/claudecode/skills/find-local-skill/SETUP.md)，单独计数，不增加用户级联接。用 `.\setup.bat --check-bot` 核对在线 Bot 和检索结果。仅安装 8 个 Claude 角色时使用 `scripts/install_links.py --claude-agents` 配合 `--dry-run`、`--install` 和 `--check`。详见[安装入口](../../README.md)。
 
 四端只向用户级目录联接以下 6 个 Skill。Codex 和 Gemini CLI 共用一处入口，Claude Code 和 Antigravity 各用一处，共 18 个 Skill 联接。另建 3 个 `unity-squad-core` 共享说明联接。
 

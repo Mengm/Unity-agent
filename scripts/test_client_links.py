@@ -116,14 +116,14 @@ class Junctions(unittest.TestCase):
         self.assertTrue(links.matches(aliases / "personal", self.a))
         self.assertEqual(len(list(self.home.glob("Unity-agent-links-*/**/rdc-cli"))), 4)
 
-    def test_setup_only_installs_claude_agents(self):
+    def test_setup_without_bot_only_installs_claude_agents(self):
         config = self.home / "Claude profile"
         agents = config / "agents"
         source = links.ROOT / ".claude/agents"
         personal = config / "skills/personal/SKILL.md"
         personal.parent.mkdir(parents=True)
         personal.write_text("keep")
-        env = dict(os.environ, USERPROFILE=str(self.home), CLAUDE_CONFIG_DIR=str(config))
+        env = dict(os.environ, USERPROFILE=str(self.home), CLAUDE_CONFIG_DIR=str(config), JNPM_ORCA_BOT="")
 
         def setup(*args, expected=0):
             result = subprocess.run([env['COMSPEC'], '/d', '/c', str(links.ROOT / 'setup.bat'), *args],

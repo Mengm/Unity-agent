@@ -11,7 +11,7 @@
 
 ## 安装与维护
 
-- 只安装 Claude Code 角色时，先运行 `.\setup.bat` 预览，再用 `--apply` 和 `--check`。`--check-bot` 单独核对已配置的 Orca 单 Bot，不创建 Bot。
+- Claude Code 安装先运行 `.\setup.bat` 预览，再用 `--apply` 和 `--check`。此流程和四端安装都会为已配置的本机 Orca Claude Bot 安装双库查找入口。`--check-bot` 单独核对已有 Bot、工作区和双库检索，不创建 Bot。仅安装角色可用 `scripts/install_links.py --claude-agents`。
 - Windows 四端安装和目录联接见[安装说明](.agents/skills/README.md)。先运行 `python -B scripts/install_links.py --dry-run`，核对后用 `--install` 和 `--check`。存在实体目录时先比较、合并并备份，才可用 `--repair --adopt`。只移除联接本身，禁止递归删除目标。
 - 用户级技能仅联接 `USER_SKILLS` 列出的入口，保留系统文件及其他来源。未用角色联接时可加 `--install-user`，源文件或仓库位置变化后重新生成。同名非生成文件先核对、备份并移出。
 - Git 远端为 `origin`，主分支为 `main`。大规模迁移先只读分析，小范围试验后分批执行并验证。

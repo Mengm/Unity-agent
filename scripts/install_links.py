@@ -4,8 +4,12 @@ import argparse
 from datetime import datetime
 import os
 from pathlib import Path
+import sqlite3
 import stat
+import subprocess
 import sys
+
+import install_bot_skill
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILLS = ROOT / ".agents/skills"
@@ -170,7 +174,9 @@ def main(argv=None):
     modes.add_argument("--check", action="store_true")
     modes.add_argument("--dry-run", action="store_true")
     modes.add_argument("--install", "--repair", action="store_true")
+    modes.add_argument("--check-bot", action="store_true", help="Check the live Orca Bot and its finder")
     parser.add_argument("--claude-agents", action="store_true", help="Only link the Claude Code custom agents")
+    parser.add_argument("--with-bot", action="store_true", help="Also configure the existing Orca Bot in Claude-only mode")
     parser.add_argument("--adopt", action="store_true", help="Back up reviewed conflicts before linking")
     args = parser.parse_args(argv)
     if os.name != "nt":
@@ -178,17 +184,21 @@ def main(argv=None):
     if args.claude_agents and args.adopt:
         parser.error("Claude-only setup does not replace existing directories")
     home = Path.home().resolve()
+    if args.check_bot:
+        install_bot_skill.plan(home, check_bot=True)
+        return 0
     pairs = claude_agents(home) if args.claude_agents else list(layout(home))
     plan = list(inspect(home, pairs))
     retire = [] if args.claude_agents else list(obsolete(home, pairs))
     conflicts = [dst for dst, _, exists in plan if exists]
     print(f"{len(pairs)} junctions, {len(plan)} to change, {len(conflicts)} conflicts, {len(retire)} to archive")
+    bot = install_bot_skill.plan(home) if args.with_bot or not args.claude_agents else None
     if not args.install:
         for dst, src, exists in plan:
             print("Conflict" if exists else "Missing", dst, "->", src)
         for dst, src in retire:
             print("Archive", dst, "->", src)
-        return int(args.check and bool(plan or retire))
+        return int(args.check and bool(plan or retire or (bot and bot.state() != "Current")))
     if conflicts and args.claude_agents:
         raise ValueError(f"Existing Claude agents left unchanged. Review and back up {conflicts[0]} first.")
     if conflicts and not args.adopt:
@@ -196,6 +206,8 @@ def main(argv=None):
     install(home, plan, retire)
     if list(inspect(home, pairs)) or (not args.claude_agents and list(obsolete(home, pairs))):
         raise ValueError("Post-install verification failed")
+    if bot:
+        bot.install()
     print("Verified Claude Code agent junction." if args.claude_agents else "Verified all four clients.")
     return 0
 
@@ -203,5 +215,5 @@ def main(argv=None):
 if __name__ == "__main__":
     try:
         sys.exit(main())
-    except (ValueError, OSError) as error:
+    except (ValueError, OSError, RuntimeError, sqlite3.Error, subprocess.SubprocessError, KeyError, TypeError) as error:
         sys.exit(str(error))
