@@ -4,7 +4,7 @@ function Get-WorkflowToken {
     Add-Type -AssemblyName System.Security
     $folder = Join-Path $env:USERPROFILE '.agents/credentials'
     $bundle = Join-Path $PSScriptRoot '../unity-workflow.enc'
-    $key = Join-Path $folder 'unity-workflow.key'
+    $key = Join-Path $PSScriptRoot '../.local/unity-workflow.key'
     if ((Test-Path -LiteralPath $bundle -PathType Leaf) -and (Test-Path -LiteralPath $key -PathType Leaf)) {
         # Only a current-user DPAPI blob crosses the subprocess pipe.
         $encoded = & python -B -X utf8 (Join-Path $PSScriptRoot 'workflow_tokens.py') powershell $Name

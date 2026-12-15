@@ -1,10 +1,10 @@
 # Offline contract tests. Network calls and launches are intercepted in this process.
 $ErrorActionPreference = 'Stop'
-$root = Join-Path $PSScriptRoot '../.agents/skills'
+$fixture = Join-Path ([IO.Path]::GetTempPath()) ('adp fixture ' + [guid]::NewGuid())
+$root = Join-Path $fixture 'skills'
 $pc = Join-Path $root 'download-run-pc-zip/scripts/download_extract_run_pc_zip.ps1'
 $apk = Join-Path $root 'download-install-apk/scripts/download_adp_apk.ps1'
 $alfred = Join-Path $root 'alfred-issue-analysis/scripts/alfred-get.ps1'
-$fixture = Join-Path ([IO.Path]::GetTempPath()) ('adp fixture ' + [guid]::NewGuid())
 $oldEnv = @{}
 foreach ($name in 'USERPROFILE','ADP_TOKEN','ADP_CREDENTIAL_FILE','ALFRED_USERNAME','ALFRED_TOKEN','ALFRED_CREDENTIAL_FILE') {
     $oldEnv[$name] = [Environment]::GetEnvironmentVariable($name)
@@ -52,6 +52,12 @@ function Invoke-WebRequest {
 }
 try {
     $null = New-Item -ItemType Directory -Path $fixture
+    # Use only scripts, never the checkout's real bundle or local key.
+    foreach ($skill in 'jnpm-cli','download-run-pc-zip','download-install-apk','alfred-issue-analysis') {
+        $target = New-Item -ItemType Directory -Path (Join-Path $root "$skill/scripts") -Force
+        Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot "../.agents/skills/$skill/scripts") -File -Filter '*.ps1' |
+            Copy-Item -Destination $target.FullName
+    }
     $data = New-Item -ItemType Directory -Path (Join-Path $fixture 'source')
     [IO.File]::WriteAllText((Join-Path $data.FullName 'AndroidManifest.xml'),'fixture')
     Add-Type -AssemblyName System.IO.Compression.FileSystem

@@ -10,9 +10,9 @@ import sys
 import tempfile
 
 STORE = Path.home() / ".agents" / "credentials" / "unity-workflow.json"
-KEY = STORE.with_suffix(".key")
 ROOT = Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parents[1]
 BUNDLE = ROOT / "unity-workflow.enc"
+KEY = ROOT / ".local" / "unity-workflow.key"
 NAMES = ("alfred", "adp", "jnpm")
 
 
@@ -171,7 +171,7 @@ def main():
     bridge.add_argument("name", choices=("alfred", "adp"))
     edit = commands.add_parser("set")
     edit.add_argument("name", choices=NAMES)
-    edit.add_argument("--shared", action="store_true", help="Update the Git ciphertext with the existing external key")
+    edit.add_argument("--shared", action="store_true", help="Update the Git ciphertext using .local/unity-workflow.key")
     edit.add_argument("--from-file", type=Path, help="Explicit migration source")
     for action in ("export", "import"):
         x = commands.add_parser(action)
@@ -192,7 +192,7 @@ def main():
         shared = shared_enabled()
         print("source", "git" if shared else "local DPAPI")
         if BUNDLE.is_file() and not KEY.is_file():
-            print("Shared key missing: ~/.agents/credentials/unity-workflow.key")
+            print(f"Shared key missing: {KEY}")
         config = unpack(BUNDLE, KEY)[1] if shared else read_local()
         for name in NAMES:
             if name not in config:
@@ -203,7 +203,7 @@ def main():
                 print(name, "configured")
     elif args.action == "set":
         if args.shared != shared_enabled():
-            raise ValueError("Shared mode requires --shared, the repository bundle and its external key.")
+            raise ValueError("Shared mode requires --shared, the repository bundle and .local/unity-workflow.key.")
         if args.from_file:
             value = from_source(args.name, args.from_file)
         else:

@@ -26,7 +26,7 @@ class SharedCredentials(unittest.TestCase):
                 scripts.mkdir(parents=True)
                 for filename in ("jnpm.py", "workflow_tokens.py", "workflow-token.ps1"):
                     shutil.copyfile(ENTRY.parent / filename, scripts / filename)
-                credentials = machine / ".agents/credentials"
+                credentials = machine / "repo/.local"
                 credentials.mkdir(parents=True)
                 (credentials / "unity-workflow.key").write_bytes(key)
 
@@ -73,10 +73,15 @@ class SharedCredentials(unittest.TestCase):
                     self.assertEqual(result.returncode, 0, shell)
                     self.assertEqual(result.stdout.strip(), b"")
             local = second / ".agents/credentials"
+            local.mkdir(parents=True)
             (local / "unity-workflow.json").write_text('{"version":1,"protected":{}}')
-            (local / "unity-workflow.key").write_bytes(Fernet.generate_key())
-            invoke(second, "status", success=False)
             (local / "unity-workflow.key").write_bytes(key)
+            repo_key = second / "repo/.local/unity-workflow.key"
+            repo_key.unlink()
+            self.assertIn("Shared key missing", invoke(second, "status"))
+            repo_key.write_bytes(Fernet.generate_key())
+            invoke(second, "status", success=False)
+            repo_key.write_bytes(key)
             replica.write_bytes(replica.read_bytes()[:-8])
             invoke(second, "status", success=False)
 
@@ -89,10 +94,13 @@ class Transfer(unittest.TestCase):
             first, second = root / "source", root / "destination"
             first.mkdir()
             second.mkdir()
+            # Isolate this local-only test from the checkout's real bundle and key.
+            shutil.copytree(ENTRY.parent, root / "scripts", ignore=shutil.ignore_patterns("__pycache__"))
+            shutil.copyfile(ENTRY.parents[1] / "config.json", root / "config.json")
 
             def run(home, *args, success=True):
                 result = subprocess.run(
-                    [sys.executable, "-B", "-X", "utf8", str(ENTRY), *args],
+                    [sys.executable, "-B", "-X", "utf8", str(root / "scripts/jnpm.py"), *args],
                     cwd=root, capture_output=True, encoding="utf-8", timeout=30,
                     env=dict(os.environ, USERPROFILE=str(home), HOME=str(home), JNPM_TOKEN="ignored"),
                 )

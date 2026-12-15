@@ -20,7 +20,7 @@ python -B -X utf8 $cli call getIssue --args-json '{"issue_id":824388}'
 
 ## 凭据和换机
 
-优先读取 Skill 目录的 `unity-workflow.enc`，密钥固定在 `~/.agents/credentials/unity-workflow.key`。换机及更新见[凭据说明](references/credentials.md)。仅指定密文可随 Git 同步，禁止在对话、参数、日志和版本库中放入明文 Token 或密钥。
+优先读取 Skill 目录的 `unity-workflow.enc` 和 `.local/unity-workflow.key`。换机及更新见[凭据说明](references/credentials.md)。仅指定密文可随 Git 同步，密钥由 Git 忽略。禁止在对话、参数、日志或提交中放入明文 Token 或密钥。
 
 ## 写入边界
 

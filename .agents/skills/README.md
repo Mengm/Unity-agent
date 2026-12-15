@@ -18,7 +18,7 @@
 | [知识沉淀、学习与沟通](#knowledge) | 11 |
 | [Skill 与 Agent 工具](#agent-tools) | 8 |
 
-JNPM、Alfred 和 ADP 的加密包随 Git 同步。每台机器只需单独配置一次[仓库外的共享密钥](jnpm-cli/references/credentials.md)，之后拉取更新即可。
+JNPM、Alfred 和 ADP 的加密包随 Git 同步。每份工作区只需配置一次 [jnpm-cli 本地密钥](jnpm-cli/references/credentials.md)，之后拉取更新即可。
 
 ## bytedcli 和 lark-cli 依赖
 

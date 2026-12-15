@@ -3,7 +3,7 @@
 ## 在新机器上使用 Git 同步的 Token
 
 1. 拉取包含 `jnpm-cli/unity-workflow.enc` 的分支。JNPM、Alfred 和 ADP 共用这份 Fernet 加密包。飞书提醒的 `JNPM_ROBOT_TOKEN` 单独配置。
-2. 通过可信的独立渠道，将原机器的 `%USERPROFILE%\.agents\credentials\unity-workflow.key` 复制到新机器当前用户的相同位置。限制为仅本人可读。不要重新生成密钥，也无需复制旧 JSON。
+2. 通过可信渠道将配套密钥放在仓库的 `.agents/skills/jnpm-cli/.local/unity-workflow.key`，限制为仅本人可读。旧版用户从 `%USERPROFILE%\.agents\credentials\unity-workflow.key` 复制一次即可。Git 忽略 `.local/`，新克隆需单独放置密钥。不要将该目录打包分享，运行 `git clean -x` 前请确认有备份。
 3. 在仓库根目录使用 Windows Python 3.11+ 安装依赖并验证。Alfred 和 ADP 的 PowerShell 脚本使用 PATH 上的同一个 Python，请保留相邻的 `jnpm-cli` 目录。
 
 ```powershell
@@ -37,4 +37,4 @@ git add -- .agents/skills/jnpm-cli/unity-workflow.enc
 .\jnpm.exe credentials import --bundle "$HOME/Documents/backup.enc" --key "$HOME/.agents/credentials/backup.key"
 ```
 
-新构建的独立版在 `jnpm.exe` 旁查找 `config.json` 和可选的 `unity-workflow.enc`。发行包不附带密文和密钥，旧版 exe 不支持直接读取 Git 密文。默认项目为 T3（5029）。构建时在 Windows x64 Python 3.11+ 虚拟环境中安装 requirements.txt 和 `pyinstaller>=6.12,<7`，在 Skill 目录执行 `python scripts/build_windows.py <新的输出.zip>`。
+新构建的独立版以 `jnpm.exe` 所在目录为根，查找 `config.json` 和可选的 `unity-workflow.enc`、`.local/unity-workflow.key`。发行包不附带密文和密钥，旧版 exe 不支持直接读取 Git 密文。默认项目为 T3（5029）。构建时在 Windows x64 Python 3.11+ 虚拟环境中安装 requirements.txt 和 `pyinstaller>=6.12,<7`，在 Skill 目录执行 `python scripts/build_windows.py <新的输出.zip>`。
