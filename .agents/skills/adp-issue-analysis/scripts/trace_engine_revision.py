@@ -5,6 +5,7 @@ import importlib.util
 import json
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 from urllib.parse import quote
@@ -42,7 +43,8 @@ def run(args):
 
 
 def alfred(path):
-    response = run(["pwsh", "-NoProfile", "-NonInteractive", "-File", str(ALFRED), "-Path", path])
+    shell = "pwsh" if shutil.which("pwsh") else "powershell.exe"
+    response = run([shell, "-NoProfile", "-NonInteractive", "-File", str(ALFRED), "-Path", path])
     if response.returncode:
         if "HTTP 404" in response.stderr and path.endswith("/raw-log"):
             return None
@@ -88,7 +90,8 @@ def historical_stream(branch, project_cl):
     rows = p4("stream", "-o", f"{source}@{project_cl}")
     require(len(rows) == 1 and rows[0]["Stream"] == source, "Unresolved historical stream")
     paths = [v for k, v in rows[0].items() if k.startswith("Paths") and re.search(r"\sunity/", v)]
-    match = len(paths) == 1 and re.fullmatch(rf"import\s+unity/\.\.\.\s+//UnityBuild/({STREAM})/\.\.\.", paths[0])
+    # Both import and writable import+ name the same depot source for read-only history.
+    match = len(paths) == 1 and re.fullmatch(rf"import\+?\s+unity/\.\.\.\s+//UnityBuild/({STREAM})/\.\.\.", paths[0])
     require(match, "Unresolved or pinned historical unity import")
     return match[1]
 
@@ -130,6 +133,46 @@ def package_source(app, editor, result):
     return historical_stream(branch, project), project
 
 
+def copied_upload(root, paths, cl, result):
+    """Follow incoming Perforce integrations only, checking every platform binary."""
+    specs = {root + path: "@" + cl for path in paths}
+    digests = {}
+    chain = result["file_history"] = []
+    for _ in range(8):
+        rows = p4("filelog", "-l", "-m", "1", *(p + rev for p, rev in specs.items()))
+        require(len(rows) == len(paths) and {r["depotFile"] for r in rows} == specs.keys(),
+                "Incomplete file history")
+        changes = {r["change0"] for r in rows}
+        require(len(changes) == 1 and (not chain or int(rows[0]["change0"]) < int(chain[-1]["cl"])),
+                "Mixed or cyclic platform history")
+        change = changes.pop()
+        require(chain or change == cl, "Unexpected platform file CL")
+        chain.append(dict(stream=root.rstrip("/"), cl=change))
+        sources = {}
+        for row in rows:
+            file = row["depotFile"]
+            path = file[len(root):]
+            digest = row.get("digest0")
+            require(digest and digests.setdefault(path, digest) == digest, "Platform binary digest mismatch")
+            if len(chain) > 1:
+                require(specs[file] == "#" + row["rev0"], "Unexpected integration revision")
+            incoming = [k[3:] for k, v in row.items() if k.startswith("how0,") and v.endswith(" from")]
+            if incoming:
+                require(len(incoming) == 1 and row["how" + incoming[0]] in ("copy from", "branch from"),
+                        "Ambiguous integration source")
+                source, rev = row["file" + incoming[0]], row["erev" + incoming[0]]
+                require(re.fullmatch(rf"//UnityBuild/{STREAM}/" + re.escape(path), source)
+                        and re.fullmatch(r"#[1-9]\d*", rev), "Unexpected integration source")
+                sources[source] = rev
+        if not sources:
+            require(len({r["desc0"] for r in rows}) == 1, "Conflicting upload descriptions")
+            return UPLOAD.findall(rows[0]["desc0"])
+        roots = {"/".join(source.split("/")[:4]) + "/" for source in sources}
+        require(len(roots) == 1 and len(sources) == len(paths), "Mixed integration sources")
+        root, specs = roots.pop(), sources
+    raise adp_query.Failure("ambiguous", "Engine file history depth exceeded")
+
+
 def platform_upload(app, host, player, result):
     editor = EDITORS[host]
     stream, snapshot = package_source(app, editor, result)
@@ -153,7 +196,10 @@ def platform_upload(app, host, player, result):
         uploads = p4("changes", "-s", "submitted", "-l", "-m", "1", f"{root}...@={cl}")
     require(len(uploads) == 1 and uploads[0]["change"] == cl, "Missing platform upload")
     matches = UPLOAD.findall(uploads[0]["desc"])
+    if not matches:
+        matches = copied_upload(root, [editor, *players], cl, result)
     require(len(matches) == 1 and matches[0][2].startswith(host + "_"), "Unrecognized platform upload")
+    result["upload_cl"] = result["file_history"][-1]["cl"] if "file_history" in result else cl
     branch, revision, job, number = matches[0]
     result["stream_history"] = []
     for entry in history:

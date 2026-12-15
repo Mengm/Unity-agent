@@ -24,8 +24,13 @@ python -B -X utf8 $d bot once --issue <ID>     # 新建只读调查 Chat，省�
 python -B -X utf8 $d bot run --limit 3         # 冻结最多三单串行只读，逐单等双通道交付
 python -B -X utf8 $d bot serve --limit 3 --interval 300  # 空闲时等新单，最多自动派三次，只读
 python -B -X utf8 $d bot plan --issue <ID>     # 真实只读方案验证，批准也不实施
-python -B -X utf8 $d bot resolve --issue <ID>  # 解决目标，先只读再等原聊天真人批准
+python -B -X utf8 $d bot resolve --issue <ID>  # 修复测试，允许取证和复现，改工程前等原聊天批准
+python -B -X utf8 $d bot resolve --issue <ID> --bugfix-from-investigation <已完成调查轮次>
 ```
+
+两种 `resolve` 入口均允许本单查询构建、取日志、下载同版辅助文件及包体、解压、安装、启动、复现与测试。只需查记录时用 `once`。优先在独立目录复用同版文件。修改工程前由原聊天确认具体方案，提交、发布、关闭工单各需单独批准，不自动执行。
+
+最后一条仅用于用户明确要求把已完成的只读调查转入 Bugfix 修复测试。轮次取上次交接的 generation，和方案版本、JNPM 退回次数分别记录。派单前重新扫描本账号待修复单，核对同一 Bot、工作区、当前轮次和已归档的 `once / investigated` 双通道交付。原聊天和报告原样保留，新一轮独立占用槽位。重复命令、已退回或转派的单、其他终态不能复用原调查。新聊天重新核实证据并等待本版方案获批，修复后由独立评审和测试核对同一候选。
 
 所有派单命令默认在当前进程自动等待专用回信终端（`--peek --wait`，不消费 Bot 消息），并在状态变化时向 stderr 输出进度。`bot status` 从另一个终端查看，不干预收件。审批和权限等待期间仍保留该单；每单默认等 1800 秒，可用 `--timeout` 调整。超时退出 3，原 Chat 不取消，槽位不释放；用 `bot wait` 续收原单，不重派。`blocked` 停止并保留现场。`run` 只在每单正常结算后派发清单下一项；`serve` 每次重新取队首，限额耗尽退出。等待进程中断后不会自动补派其余工单。
 
@@ -35,7 +40,7 @@ python -B -X utf8 $d bot resolve --issue <ID>  # 解决目标，先只读再等�
 
 [单聊天协议](../../.agents/skills/unity-squad/references/orca-host.md)规定了问答与回执格式。Orca Chat ID 是宿主定位符，不冒充底层 Claude UUID。Python 核实消息线程、Bot 身份、方案版本和终态，不能通过外部 CLI 独立认证真人，`verified` 是 Bot 报告而不是发放权限的信号，不会自动关闭工单。若投递不明，保留原聊天和专用回信终端，只对账、不要重发或删库。没有建立回信地址、原消息丢失或无法确认参与者已停止时需人工核实。
 
-工作区按 `JNPM_LOOP_WORKSPACE`（绝对路径）、`~/orca/jnpm-adapter/workspace.json`、仓库内 `T3-FullStack` 的顺序选取。需要项目 `issue-detail` 和 `jnpm-cli`。仅预览同一账号库的待派清单可运行 `python -B -X utf8 tools/jnpm-adapter/claude.py scan`，不会启动 Bot。
+工作区按 `JNPM_LOOP_WORKSPACE`（绝对路径）、`~/orca/jnpm-adapter/workspace.json`、仓库内 `T3-FullStack` 的顺序选取。派单器和 Bot 统一使用 [共享 JNPM CLI 与字段规则](../../.agents/skills/jnpm-cli/SKILL.md)，启动和核单均不依赖项目的工单技能。独立日志和资源清单直接用 [ADP](../../.agents/skills/adp-issue-analysis/SKILL.md) 按文件名获取。仅预览同一账号库的待派清单可运行 `python -B -X utf8 tools/jnpm-adapter/claude.py scan`，不会启动 Bot。
 
 离线回归：`python -B -X utf8 -m unittest discover -s tools/jnpm-adapter/tests`。测试使用模拟 JNPM 和 Orca，不替代真实 Unity 工程验收。
 
@@ -64,14 +69,16 @@ Adapter 使用 Python 3.11+；外部 Claude Code 派单另需 PyYAML 解析本�
 
 ## 真实 JNPM 待投递队列预览
 
-在仓库根目录使用已配置项目 jnpm-cli 依赖和登录态的 Python 运行
+在仓库根目录用同一个 Python 3.11+ 安装依赖、检查当前 Windows 用户的加密凭据并预览。缺少凭据时按[凭据说明](../../.agents/skills/jnpm-cli/references/credentials.md)配置。
 
 ```powershell
+python -m pip install -r .agents/skills/jnpm-cli/requirements.txt
+python -B -X utf8 .agents/skills/jnpm-cli/scripts/jnpm.py credentials status
 python -B -X utf8 tools/jnpm-adapter/main.py dry-run
 python -B -X utf8 tools/jnpm-adapter/main.py dry-run --summary
 ```
 
-只调用 T3-FullStack/Project-T3 下的 getCurrentUser、getIssuePriorities 和 searchIssues，查询全部版本中指派给当前账号的 T3 待修复 Bug。逐条校验项目 5029、类型 19、状态 14 和指派人。按立刻、紧急、高、普通、低、未设置排序，同级保持首次入队顺序。缺页、跨页重叠、优先级定义冲突或范围异常时停止，不输出部分队列。
+预览只调用仓库 CLI 的 getCurrentUser、getIssuePriorities 和 searchIssues，查询全部版本中指派给当前账号的 T3 待修复 Bug。逐条校验项目 5029、类型 19、状态 14 和指派人。按立刻、紧急、高、普通、低、未设置排序，同级保持首次入队顺序。缺页、跨页重叠、优先级定义冲突或范围异常时停止，不输出部分队列。
 
 dry-run 只写本机预览库，不投递、不回写、不标记接单。默认数据库为 `~/orca/jnpm-adapter/jnpm-5029-<账号ID>.sqlite`。可用 `--state <目录>` 指定预览根目录，后续必须复用同一目录。换目录相当于新建独立队列。预览库独立于离线模拟库，通用 Queue.step 不允许投递此库。查看单 Bot 实际待派清单请使用 `claude.py scan`。
 

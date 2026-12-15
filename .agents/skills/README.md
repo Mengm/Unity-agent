@@ -153,7 +153,7 @@ python -B -X utf8 scripts/generate_agents.py --check
 
 | Skill | 用途 |
 |---|---|
-| [adp-issue-analysis](adp-issue-analysis/SKILL.md) | 只读检索 ADP 历史包体，核对文件元数据，按 App ID 追溯平台引擎 Git Revision 和 Alfred 构建。 |
+| [adp-issue-analysis](adp-issue-analysis/SKILL.md) | 检索 ADP 历史包体，核对文件元数据，按授权单独下载日志和资源清单，追溯平台引擎 Git Revision 和 Alfred 构建。 |
 | [download-install-apk](download-install-apk/SKILL.md) | 下载 Android APK，并按需通过 adb 安装到设备。 |
 | [download-run-pc-zip](download-run-pc-zip/SKILL.md) | 通过 ADP Token 下载 PC ZIP，支持解压与按需启动。 |
 | [il2cpp-gameassembly-hotfix](il2cpp-gameassembly-hotfix/SKILL.md) | 修补已有 IL2CPP 生成代码并重建 GameAssembly.dll。 |

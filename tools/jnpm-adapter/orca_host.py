@@ -6,12 +6,13 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import time
 import uuid
 
 from adapter import number, transaction
 from claude import Loop, workspace
-from preview import readonly_call
+from preview import JNPM_CLI, readonly_call
 
 ROOT = Path(__file__).resolve().parents[2]
 RULES = ROOT / '.agents/skills/unity-squad/references/orca-host.md'
@@ -73,10 +74,26 @@ def handoff(root, job, mode, marker):
             'plan': ('只读方案验证。独立查证关联文档、本地 Git 历史和目标版本覆盖，原生专家和独立评审核实方案。'
                      '在本 Chat 用 AskUserQuestion 请求真人确认方案，明确仅确认方案、不授权实施。'
                      '确认后仅交付 planned，拒绝则 rejected。全程禁止修改工程、构建、复现、回写、外发。'),
-            'resolve': '先只读调查并独立评审方案，在原聊天等待真人批准；批准前禁止任何工程写入。',
+            'resolve': ('修复测试。允许本单调查、读取构建日志、下载同版辅助文件和包体、解压、安装、启动、复现及测试，'
+                        '允许不改动工程文件的本地构建，在工程外独立临时目录保存产物，复用已有证据，无需逐步询问。'
+                        '修改工程前先独立评审方案，在本 Chat 取得本版真人批准。'
+                        '提交或推送、发布或部署、关闭工单各需单独明确批准，禁止自动执行。'),
         }
         goal = (f"仅处理 T3 JNPM #{job['issue']} 第 {job['generation']} 轮，项目5029、类型19、待修复14、"
-                f"指派人ID {job['owner']}、退回 {job['reverts']} 次。" + goals[mode])
+                f"指派人ID {job['owner']}、退回 {job['reverts']} 次。" + goals[mode]
+                + f' JNPM 只读查询统一使用 "{sys.executable}" -B -X utf8 "{JNPM_CLI}" call，'
+                + f'按 "{(JNPM_CLI.parents[1] / "SKILL.md").as_posix()}" 核对字段和评论，不预读项目同类技能。'
+                  '只加载当前缺口对应的技能，查询构建记录和日志用 Alfred，独立文件用 ADP，'
+                  '需要整包或深入诊断打包失败时再加载对应专用技能。')
+    if job and job.get('from_investigation'):
+        squad = RULES.parents[2] / 'unity-bugfix-squad/SKILL.md'
+        if not squad.is_file():
+            raise ValueError('missing Bugfix squad')
+        goal += (f' 从第 {job["from_investigation"]} 轮已完成的只读调查转入修复测试。'
+                 f'主队仅用 {squad.as_posix()}，按共享调查规则重新核查现场和事故版本。'
+                 '已授权只读查 ADP 历史包、Alfred 构建及日志和 P4 元数据，按需用 trace_engine_revision.py 核实平台提交。'
+                 '核查 Manifest、BuildSVT 和 JNFS 证据，同版独立文件用 ADP 的 download_evidence.py 按需获取。'
+                 '原调查不构成实施批准，在本 Chat 对具体方案取得真人批准后再修复、独立评审和测试。')
     return (f'{goal} 唯一工作区 {root.as_posix()}，禁止新检出或切换分支。'
             f'先读并严格遵守 {RULES.as_posix()}。本 Chat 是唯一协调者，只用 Claude Code 原生子代理。'
             f'不得转派 Bot 或 Worker。向原 handoff 发送机器回执，前缀为 {marker}。'
@@ -192,15 +209,44 @@ class Host:
                     (run['revision'], json.dumps(run), run['tag'], old)).rowcount:
                 raise ValueError('concurrent collection; reread status')
 
-    def start(self, mode, loop=None, issue=None, key=None):
+    def _promote(self, db, loop, bot, issue, generation, revision):
+        # Only promote the exact, settled read-only attempt from the latest scan.
+        old = db.execute("""SELECT j.*, h.data FROM q.jobs j JOIN main.handoffs h ON h.tag=j.chat
+            JOIN q.scan s ON s.owner=? AND s.revision=?
+            WHERE j.issue=? AND j.generation=? AND j.current=1 AND j.state='done'
+            AND h.active IS NULL""", (loop.owner, revision, issue, generation)).fetchone()
+        if not old:
+            raise ValueError('no current completed investigation for this issue and generation')
+        archived = json.loads(old['data'])
+        expected = dict(issue=issue, key=old['key'], generation=generation, reverts=old['reverts'], owner=loop.owner)
+        if (archived['mode'] != 'once' or archived['status'] != 'investigated'
+                or archived['bot'] != bot or archived['workspace'] != str(self.root)
+                or archived['job'] != expected or archived['tag'] != old['chat']
+                or not archived.get('report') or view(archived) != json.loads(old['report'])):
+            raise ValueError('expected a matching archived investigation in this workspace')
+        job = dict(expected, generation=generation + 1, key=uuid.uuid4().hex, from_investigation=generation)
+        db.execute('UPDATE q.jobs SET current=0 WHERE id=?', (old['id'],))
+        db.execute("""INSERT INTO q.jobs(issue,reverts,generation,priority,key,state)
+                      VALUES(?,?,?,?,?,'pending')""",
+                   (issue, old['reverts'], job['generation'], old['priority'], job['key']))
+        return job
+
+    def start(self, mode, loop=None, issue=None, key=None, *, from_investigation=None):
         if self.current():
             raise ValueError('workspace occupied; collect existing handoff first')
+        if from_investigation is not None:
+            number(from_investigation)
+            number(issue)
+            if mode != 'resolve' or key is not None:
+                raise ValueError('investigation promotion requires resolve and an explicit issue')
         bot = identify(self.call, self.name, self.root)
         job = None
         if mode != 'demo':
             if mode not in ('once', 'plan', 'resolve') or loop.root != self.root:
                 raise ValueError('invalid task or workspace')
-            jobs = loop.scan()['pending']
+            snapshot = loop.scan()
+        if mode != 'demo' and from_investigation is None:
+            jobs = snapshot['pending']
             job = next((j for j in jobs if issue is None or j['issue'] == issue), None)
             if not job:
                 if issue is not None:
@@ -210,17 +256,20 @@ class Host:
                 raise ValueError('job generation changed')
             job = dict(issue=job['issue'], key=job['key'], generation=job['generation'],
                        reverts=job['revertTimes'], owner=loop.owner)
-        tag = 'JNPM-' + (str(job['issue']) if job else 'DEMO') + '-' + uuid.uuid4().hex
-        run = dict(tag=tag, mode=mode, job=job, workspace=str(self.root), bot=bot, name=self.name,
-                   prompt=handoff(self.root, job, mode, tag), progress=[], chat=None, message=None,
-                   revision=0, status='reserved')
         # The lane and the regular queue claim commit together, before any external action.
         with transaction(self.path) as db:
-            if job:
+            if mode != 'demo':
                 db.execute('ATTACH DATABASE ? AS q', (str(loop.path),))
                 if db.execute("SELECT 1 FROM q.sqlite_master WHERE name='loop_batches'").fetchone() and db.execute(
                         'SELECT 1 FROM q.loop_batches WHERE finished=0').fetchone():
                     raise ValueError('old batch owns workspace')
+                if from_investigation is not None:
+                    job = self._promote(db, loop, bot, issue, from_investigation, snapshot['revision'])
+            tag = 'JNPM-' + (str(job['issue']) if job else 'DEMO') + '-' + uuid.uuid4().hex
+            run = dict(tag=tag, mode=mode, job=job, workspace=str(self.root), bot=bot, name=self.name,
+                       prompt=handoff(self.root, job, mode, tag), progress=[], chat=None, message=None,
+                       revision=0, status='reserved')
+            if job:
                 if not db.execute("""UPDATE q.jobs SET state='dispatching',chat=? WHERE key=?
                          AND current=1 AND state='pending' AND chat IS NULL""",
                           (tag, job['key'])).rowcount:
@@ -383,7 +432,12 @@ def main(argv):
     parser.add_argument('--timeout', type=int, default=1800)
     parser.add_argument('--bot', default=os.environ.get('JNPM_ORCA_BOT'))
     parser.add_argument('--issue', type=int)
+    parser.add_argument('--bugfix-from-investigation', type=int, metavar='GENERATION',
+                        help='resolve only: start a Bugfix round after this completed read-only generation')
     args = parser.parse_args(argv)
+    if args.bugfix_from_investigation is not None and (
+            args.action != 'resolve' or args.bugfix_from_investigation < 1):
+        parser.error('--bugfix-from-investigation requires resolve and a positive generation')
     if (args.action in ('run', 'serve')) != (args.limit is not None):
         parser.error('run and serve require --limit')
     number(args.timeout)
@@ -427,5 +481,5 @@ def main(argv):
         if args.action == 'collect':
             return result
     else:
-        result = host.start(args.action, loop, args.issue)
+        result = host.start(args.action, loop, args.issue, from_investigation=args.bugfix_from_investigation)
     return await_final(host, loop, result, args.timeout, notify)

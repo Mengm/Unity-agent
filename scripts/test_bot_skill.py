@@ -110,6 +110,9 @@ class BotFinder(unittest.TestCase):
             with self.subTest(words=words):
                 self.assertTrue({"download-run-pc-zip", "adp-issue-analysis"} <= set(names(*words)))
         self.assertIn("download-run-pc-zip", names("包体下载"))
+        for term in ("ADP 独立文件".split(), ["BuildSVT.log"], ["ADP", "资源清单"], ["ADP", "Manifest"]):
+            with self.subTest(term=term):
+                self.assertEqual("adp-issue-analysis", names(*term)[0])
         self.assertIn("alfred-issue-analysis", names("打包流程"))
         self.assertIn("jnfs-package-inspect", names("资源入包"))
 

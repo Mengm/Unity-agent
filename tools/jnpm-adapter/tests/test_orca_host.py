@@ -102,8 +102,80 @@ class HostedTests(unittest.TestCase):
         return dict(ok=True,data={'getCurrentUser':{'id':77},'getIssuePriorities':[{'id':3,'fullName':'高'}],
                                   'searchIssues':dict(total=len(self.rows),entities=self.rows)}[args[1]])
 
+    def test_promote_investigation_to_bugfix_preserves_history_and_approval(self):
+        first = self.host.start('once', self.loop, 80001)
+        self.assertNotIn('下载同版辅助文件和包体', self.call.mails[0]['body'])
+        self.call.reply('investigated')
+        archived = self.host.collect(self.loop)
+        with self.assertRaisesRegex(ValueError, 'not pending'):
+            self.host.start('resolve', self.loop, 80001)
+        second = self.host.start('resolve', self.loop, 80001, from_investigation=1)
+        self.assertNotEqual(first['chat'], second['chat'])
+        self.assertIn('unity-bugfix-squad/SKILL.md', self.call.mails[0]['body'])
+        self.assertIn('trace_engine_revision.py', self.call.mails[0]['body'])
+        prompt = self.call.mails[0]['body']
+        self.assertIn('download_evidence.py', prompt)
+        self.assertIn('jnpm-cli/SKILL.md', prompt)
+        for skill in ('issue-detail', 'download-run-pc-zip', 'download-install-apk', 'unity-build-packaging'):
+            self.assertNotIn(skill, prompt)
+        self.assertNotIn('禁止下载包体', self.call.mails[0]['body'])
+        self.assertIn('下载同版辅助文件和包体', self.call.mails[0]['body'])
+        with transaction(self.loop.path) as db:
+            rows = db.execute('SELECT * FROM jobs WHERE issue=80001 ORDER BY generation').fetchall()
+            self.assertEqual([(1,0,'done'), (2,1,'dispatching')],
+                             [(r['generation'], r['current'], r['state']) for r in rows])
+            self.assertEqual(json.loads(rows[0]['report']), archived)
+            self.assertNotEqual(rows[0]['key'], rows[1]['key'])
+        self.call.reply('needs_approval', plan='v1 scope')
+        self.assertEqual('needs_approval', self.host.collect(self.loop)['status'])
+        self.call.reply('verified', decision_ref='owner-2', candidate='candidate', review='review', tests='tests')
+        self.assertEqual('verified', self.host.collect(self.loop)['status'])
+        for g in (1, 2):
+            with self.assertRaises(ValueError):
+                self.host.start('resolve', self.loop, 80001, from_investigation=g)
+        self.assertEqual(2, len(self.call.chats))
+
+    def test_promotion_rejects_wrong_issue_generation_or_returned_bug(self):
+        self.host.start('once', self.loop, 80001)
+        self.call.reply('investigated')
+        self.host.collect(self.loop)
+        for mode, issue_id, generation in [('once',80001,1), ('resolve',80002,1), ('resolve',80001,2)]:
+            with self.assertRaises(ValueError):
+                self.host.start(mode, self.loop, issue_id, from_investigation=generation)
+        self.rows[0]['revertTimes'] = 1
+        with self.assertRaises(ValueError):
+            self.host.start('resolve', self.loop, 80001, from_investigation=1)
+        self.assertEqual(1, len(self.call.chats))
+        self.assertFalse(self.host.current())
+
+    def test_failed_promotion_rolls_back_before_sending(self):
+        self.host.start('once', self.loop, 80001)
+        self.call.reply('investigated')
+        self.host.collect(self.loop)
+        with patch('orca_host.handoff', side_effect=ValueError('missing skill')):
+            with self.assertRaisesRegex(ValueError, 'missing skill'):
+                self.host.start('resolve', self.loop, 80001, from_investigation=1)
+        with transaction(self.loop.path) as db:
+            rows = db.execute('SELECT generation,current FROM jobs WHERE issue=80001').fetchall()
+            self.assertEqual([(1,1)], [tuple(r) for r in rows])
+        self.assertEqual(1, len(self.call.chats))
+
+    def test_bot_identity_distinguishes_resolve_from_readonly_investigation(self):
+        template = Path(__file__).resolve().parents[3] / 'bots/claude/unity_coordinator.md'
+        identity = template.read_text(encoding='utf-8')
+        self.assertNotIn('Read-only until a live owner decision', identity)
+        for term in ('plan-only handoffs remain read-only', '`resolve`', 'installation, launch, reproduction',
+                     'Before modifying the project', 'ticket closure each require separate explicit authorization'):
+            self.assertIn(term, identity)
+
     def test_separate_chat_same_workspace_wait_blocks_every_other_job(self):
         first = self.host.start('resolve',self.loop,80001)
+        prompt = self.call.mails[0]['body']
+        for term in ('下载同版辅助文件和包体', '安装、启动、复现及测试', '不改动工程文件的本地构建', '修改工程前', '真人批准',
+                     '提交或推送', '发布或部署', '关闭工单各需单独明确批准'):
+            self.assertIn(term, prompt)
+        cli = Path(__file__).resolve().parents[3] / '.agents/skills/jnpm-cli/scripts/jnpm.py'
+        self.assertIn(str(cli), self.call.mails[0]['body'])
         self.call.reply('needs_approval',plan='v1 only')
         self.assertEqual('needs_approval',self.host.collect(self.loop)['status'])
         other = Host(self.root, self.root, self.call)

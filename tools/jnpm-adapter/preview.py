@@ -7,6 +7,7 @@ from pathlib import Path
 from adapter import Queue, number, transaction, workspace_root
 from connectors import search_issues
 
+JNPM_CLI = Path(__file__).resolve().parents[2] / ".agents/skills/jnpm-cli/scripts/jnpm.py"
 ORDER = ("立刻", "紧急", "高", "普通", "低")
 READS = {"getCurrentUser", "getIssuePriorities", "searchIssues"}
 
@@ -30,11 +31,12 @@ def issue_call(workspace, method, issue, page=1):
 
 def _project_call(workspace, argv):
     project = (workspace / "Project-T3").resolve(strict=True)
-    cli = project / ".claude/skills/jnpm-cli/scripts/jnpm_cli.py"
-    if not cli.is_file():
-        raise ValueError("T3 jnpm-cli not found")
-    result = subprocess.run([sys.executable, "-B", "-X", "utf8", str(cli), *argv],
+    if not JNPM_CLI.is_file():
+        raise ValueError(f"Missing Unity-agent JNPM CLI: {JNPM_CLI}")
+    result = subprocess.run([sys.executable, "-B", "-X", "utf8", str(JNPM_CLI), *argv],
                             cwd=project, stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8", timeout=50)
+    if result.returncode == 3:
+        raise ValueError(f"JNPM {argv[1]} AUTH_OR_CONFIG_ERROR: check Unity-agent jnpm.py credentials status")
     if result.returncode:
         raise ValueError(f"JNPM {argv[1]} failed (exit {result.returncode})")
     response = json.loads(result.stdout)

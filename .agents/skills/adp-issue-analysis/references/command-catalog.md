@@ -22,18 +22,28 @@ py -3 -B -X utf8 $q files --app-id 138255
 - `matched_fields` 为字面相符项，`unverified_fields` 为缺证项，`conflicting_fields` 保留列表和详情冲突等歧义。排除已知不符项。仅在完整范围内唯一、具备身份依据和文件、无未核实条件及冲突时为 `exact`，仅指所给条件。单条待核为 `partial`，多条为 `ambiguous`。完整范围没有候选为 `not_found`，范围不完整且无候选为 `incomplete`。文件列表仅代表登记信息，核对 `files_reported`。多个 Alfred 关联保留全部已过滤的路径，不代选。兼容 `/alfred/jobs/t3/…/-/builds/<数字>` 和 `/alfred/projects/t3/jobs/t3/…/-/builds/<数字>` 两种链接。仅对唯一完整的 T3 构建路径提供 `alfred_identity`，也接受单数 `build`。其他格式需另核 Job Path 和 Build ID。
 - 退出码 0 表示查询成功，1 表示凭据或权限问题 `permission_denied`、列表路由不可用 `unsupported` 或请求及业务异常 `tool_error`，2 表示输入无效。错误不等同于无记录。禁止打印 Token、原始构建参数、临时文件地址或原始异常响应。
 
+## 独立文件下载
+
+只有单独调用 `scripts/download_evidence.py` 才会请求文件链接。先查 `files`，再按数字 App ID、区分大小写的完整文件名和可选文件 ID 筛选有效文件。支持 `.log`、`.json`、`.manifest`、`.xml`、`.txt`、`.csv`、`.idx`、`.gts`、`.gtp`。整包另走相应平台的流程。仅查元数据时不要调用。
+
+可重复传 `--file-name`，按输入顺序下载。若已知同名文件 ID，用单个 `--file-name` 加 `--file-id`。默认新建临时目录，可用 `--output-dir` 指定独立目录。预先检查所有文件，遇到已存在的目标不覆盖。每项先写临时文件，大小与登记一致才保存，SHA-256 为本地计算值。下载请求只使用 HTTPS，不转发 ADP 凭据或跟随重定向，不解压、不启动。
+
+退出码 0 表示全部成功，2 表示参数无效。退出码 1 时检查 `status` 和 `files`。已成功的文件仍可复用，未完成文件不会作为证据交付。区分 `not_found`、`ambiguous`、`conflict`、`permission_denied` 和 `tool_error`。不要盲目重试整批。
+
 ## 引擎追溯
 
-在 ADP 查询环境上额外需要 PowerShell 7（`pwsh`）、统一凭据库的 Alfred 项和对相关流有读取权限的 `p4` CLI。按[Alfred 追溯步骤](../../alfred-issue-analysis/SKILL.md#t3-windows-引擎-git-revision)只读查询两个构建的详情和指定阶段日志，以及历史流映射、文件和已提交的变更。无需切换工作区、同步文件或下载包体。
+在 ADP 查询环境上额外需要 PowerShell（优先 `pwsh`，找不到时使用 `powershell.exe`）、统一凭据库的 Alfred 项和对相关流有读取权限的 `p4` CLI。按[Alfred 追溯步骤](../../alfred-issue-analysis/SKILL.md#t3-windows-引擎-git-revision)只读查询两个构建的详情和指定阶段日志，以及历史流映射、文件和已提交的变更。无需切换工作区、同步文件或下载包体。
 
 ```powershell
 $trace = Join-Path $SkillDir 'scripts/trace_engine_revision.py'
 py -3 -P -B -X utf8 $trace --app-id 138255 144334 144329
-# 已获内网日志读取授权时，可单独断言这三个历史包的预期结果
+# 已获内网日志读取授权时，回归三个直接构建和三个经多级复制的发布包
 py -3 -P -B -X utf8 (Join-Path $SkillDir 'tests/live_engine_revision.py') -v
 ```
 
 单包返回 JSON 对象，多包按输入顺序返回数组。默认按项目 CL 查询当时的 `unity/...` 导入源，独立引擎目录按覆盖分支和引擎同步 CL 查询。`stream_history` 记录 ADP 引擎 CL 和同流上一条提交，`same_revision` 仅用于比较。实际取证用 `snapshot_cl` 时的 `editor_cls` 和 `player_cls` 定位 `platform_cl`，再从该提交说明提取 `git_branch`、`git_revision` 和 `engine_build`。保留 `package_build` 和两次构建的 `stage_nodes` 供复查。
+
+历史映射支持未固定版本的 `import` 和 `import+`。发布流中的 `platform_cl` 可能只是复制提交。此时查 `p4 filelog` 中每个目标文件的 `copy from` 或 `branch from` 精确来源版本，逐级比对 P4 文件摘要，记录 `file_history`。原始平台上传为 `upload_cl`。多来源、摘要不符或超过八层时不返回 SHA。
 
 | status | 含义 |
 |---|---|
@@ -42,7 +52,7 @@ py -3 -P -B -X utf8 (Join-Path $SkillDir 'tests/live_engine_revision.py') -v
 | `ambiguous` | 证据缺失或冲突，例如不同 Player 变体的 CL 不同。需按实际变体复查 |
 | `unsupported`、`permission_denied`、`tool_error` | 平台或参数不支持、权限不足、查询异常。不要代入默认分支或邻近构建 |
 
-前两种状态返回 SHA。任一包未取得 SHA 时退出码为 1，命令行输入无效为 2。自动化若要求完整日志，应逐包检查 `status == "verified"`。三个实测包均为 T3 StandaloneWindows64。Android、iOS、StandaloneOSX、StandaloneLinux64 的文件路径已在 P4 核对，构建流程仅有模拟测试，需用对应平台的真实包复核。
+前两种状态返回 SHA。任一包未取得 SHA 时退出码为 1，命令行输入无效为 2。自动化若要求完整日志，应逐包检查 `status == "verified"`。实测包均为 T3 StandaloneWindows64。Android、iOS、StandaloneOSX、StandaloneLinux64 的文件路径已在 P4 核对，构建流程仅有模拟测试，需用对应平台的真实包复核。
 
 ## T3 PC 现场字段与 ADP 的核对顺序
 

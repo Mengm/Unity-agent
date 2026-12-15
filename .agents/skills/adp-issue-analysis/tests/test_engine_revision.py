@@ -78,10 +78,52 @@ class Trace(unittest.TestCase):
         self.assertEqual(row["stage_nodes"]["更新unitysrc"], 21)
         self.assertEqual(row["snapshot_cl"], "100")
 
+    def test_release_writable_import_still_rejects_pins_and_overlays(self):
+        spec = dict(Stream="//T3/release", Paths1="import+ unity/... //UnityBuild/T3-release/...")
+        self.depot.side_effect = None
+        self.depot.return_value = [spec]
+        self.assertEqual(trace.historical_stream("release", "100"), "T3-release")
+        self.depot.assert_called_once_with("stream", "-o", "//T3/release@100")
+        for extra in (dict(Paths1=spec["Paths1"] + "@90"), dict(Paths2="exclude unity/WindowsEditor/...")):
+            self.depot.return_value = [dict(spec, **extra)]
+            with self.assertRaises(trace.adp_query.Failure):
+                trace.historical_stream("release", "100")
+
     def test_intervening_change_queries_exact_file_cl(self):
         self.history[1] = dict(change="89", desc="misc")
         self.assertEqual(trace.trace(1)["git_revision"], SHA)
         self.assertEqual(self.depot.call_args.args[-1], self.root + "...@=80")
+
+    def test_follow_copy_from_preserves_binary_identity(self):
+        self.history[1]["desc"] = "copied release"
+
+        def layer(stream, cl, source=None):
+            rows = []
+            for f in self.files:
+                path = f["depotFile"][len(self.root):]
+                row = dict(depotFile="//UnityBuild/" + stream + "/" + path, digest0=path,
+                           change0=cl, rev0="3", desc0="copied" if source else change(cl)["desc"])
+                row["how0,0"] = "copy into"
+                if source:
+                    row.update({"how0,1": "copy from", "file0,1": "//UnityBuild/" + source + "/" + path,
+                                "erev0,1": "#3"})
+                rows.append(row)
+            return rows
+
+        release, stage, original = layer("release", "80", "stage"), layer("stage", "70", "test"), layer("test", "60")
+        def replay():
+            self.depot.side_effect = [self.p4("stream", "-o", "//T3/stable@100"), self.files,
+                                      self.history, release, stage, original]
+            return trace.trace(1)
+
+        row = replay()
+        self.assertEqual(row["status"], "verified")
+        self.assertEqual((row["platform_cl"], row["upload_cl"]), ("80", "60"))
+        self.assertEqual([h["cl"] for h in row["file_history"]], ["80", "70", "60"])
+        original[-1]["digest0"] = "modified"
+        self.assertNotIn("git_revision", replay())
+        stage[0]["how0,1"] = "merge from"
+        self.assertEqual(replay()["status"], "ambiguous")
 
     def test_override_uses_engine_snapshot(self):
         self.params["buildInfo-engineBranchName"] = "release"

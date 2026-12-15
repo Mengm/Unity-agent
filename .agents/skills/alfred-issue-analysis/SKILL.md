@@ -19,7 +19,7 @@ T3 PC 追溯时从 ADP 的 `alfred_identity` 取得候选，核对响应中的 `
 
 1. 获准读日志时，从打包构建的「更新P4」和「Unity打包」阶段核对项目 CL、实际引擎目录和同步版本。默认目录按当时的项目流映射核对 `unity/...` 导入源，独立 UnityBuild 目录按日志中的覆盖分支和同步 CL 核对。流水线脚本的 checkout 和共享库的 SHA 不能作为引擎提交。
 2. ADP 的 `stream_unity_changelist_id` 可能指向同流的 Mac 构建。用只读 `p4 files` 在已核实的同步 CL 查询 `WindowsEditor/Unity.exe` 和对应 `WindowsStandaloneSupport/Variations/<变体>/UnityPlayer.dll` 的最后变更。分别核对，若不一致则报告各自来源。用 `p4 describe -s` 从实际 Windows 文件 CL 的提交说明提取 Git 分支、完整 revision 和构建号。
-3. 按提交说明定位[引擎构建](../unity-engine-build/SKILL.md)。在对应 Windows 构建记录中找「更新unitysrc」和「提交P4 workspace」的实际节点 ID，比对前者的 `GIT_REVISION`、后者的 `git revision` 及文件 CL 提交说明。历史日志 404 时单列 P4 依据及缺失环节。只摘录必要标识，不回显完整日志或环境变量。
+3. 按提交说明定位引擎构建。在对应 Windows 构建记录中找「更新unitysrc」和「提交P4 workspace」的实际节点 ID，比对前者的 `GIT_REVISION`、后者的 `git revision` 及文件 CL 提交说明。历史日志 404 时单列 P4 依据及缺失环节。只摘录必要标识，不回显完整日志或环境变量。仅在诊断引擎编译失败时再读[引擎构建](../unity-engine-build/SKILL.md)。
 
 ## Access and job identity
 

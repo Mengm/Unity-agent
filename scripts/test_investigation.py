@@ -12,6 +12,21 @@ SKILLS = Path(__file__).resolve().parents[1] / ".agents/skills"
 
 
 class Investigation(unittest.TestCase):
+    def test_standalone_evidence_does_not_require_package_skills(self):
+        guide = (SKILLS / "unity-squad-core/references/investigation.md").read_text(encoding="utf-8")
+        routes = "\n".join(line for line in guide.splitlines() if line.startswith("|"))
+        self.assertIn("download_evidence.py", routes)
+        self.assertIn("trace_engine_revision.py", routes)
+        for skill in ("download-run-pc-zip", "download-install-apk", "unity-build-packaging"):
+            self.assertNotIn(skill, routes)
+        for path in ("unity-squad/SKILL.md", "unity-bugfix-squad/SKILL.md",
+                     "unity-squad/references/orca-host.md"):
+            self.assertNotIn("issue-detail", (SKILLS / path).read_text(encoding="utf-8"))
+        cli = (SKILLS / "jnpm-cli/SKILL.md").read_text(encoding="utf-8")
+        for field in ("project.id", "type.id", "state.id", "assignee.id", "revertTimes",
+                      "getIssueComments", "ops[].insert"):
+            self.assertIn(field, cli)
+
     def test_shared_evidence_routes(self):
         guide = SKILLS / "unity-squad-core/references/investigation.md"
         for squad in ("bugfix", "crash", "performance", "engine"):

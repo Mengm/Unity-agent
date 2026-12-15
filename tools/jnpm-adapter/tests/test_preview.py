@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from adapter import Queue
-from preview import preview, readonly_call
+from preview import issue_call, preview, readonly_call
 
 
 def issue(i, priority):
@@ -85,13 +85,29 @@ class PreviewTests(unittest.TestCase):
 
     @patch("preview.subprocess.run")
     def test_account_probe_does_not_consume_operator_input(self, run):
-        cli = self.state / 'Project-T3/.claude/skills/jnpm-cli/scripts/jnpm_cli.py'
-        cli.parent.mkdir(parents=True)
-        cli.touch()
+        (self.state / 'Project-T3').mkdir(parents=True)
         run.return_value = subprocess.CompletedProcess([], 0, stdout='{"ok":true,"data":{"id":77}}')
         result = readonly_call(['call', 'getCurrentUser'], workspace=self.state)
         self.assertEqual(77, result['data']['id'])
         self.assertEqual(subprocess.DEVNULL, run.call_args.kwargs['stdin'])
+        issue_call(self.state, "getIssue", 12345)
+        issue_call(self.state, "getIssueComments", 12345, page=2)
+        for invocation in run.call_args_list:
+            self.assertEqual(ROOT.parents[1] / ".agents/skills/jnpm-cli/scripts/jnpm.py",
+                             Path(invocation.args[0][4]))
+        self.assertEqual(2, json.loads(run.call_args.args[0][-1])["page"])
+
+    @patch("preview.subprocess.run")
+    def test_auth_error_does_not_fall_back_to_project_cli(self, run):
+        old = self.state / "Project-T3/.claude/skills/jnpm-cli/scripts/jnpm_cli.py"
+        old.parent.mkdir(parents=True)
+        old.touch()
+        run.return_value = subprocess.CompletedProcess([], 3, stdout="private error")
+        with self.assertRaisesRegex(ValueError, "AUTH_OR_CONFIG_ERROR") as failure:
+            readonly_call(["call", "getCurrentUser"], workspace=self.state)
+        self.assertNotIn("private error", str(failure.exception))
+        run.assert_called_once()
+        self.assertNotEqual(old, Path(run.call_args.args[0][4]))
 
     @patch("preview.subprocess.run")
     def test_read_allowlist(self, run):

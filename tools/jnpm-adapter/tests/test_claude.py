@@ -1,5 +1,6 @@
 import json
 import os
+import shutil
 import subprocess
 from pathlib import Path
 import sys
@@ -54,13 +55,9 @@ class ClaudeLoopTests(unittest.TestCase):
         return self.loop.advance(self.loop.start(1)["batch"])
 
     def test_cli_three_issues_and_rebuild_reports(self):
-        for name in ("AGENTS.md", "Project-T3/.claude/skills/issue-detail/SKILL.md",
-                     "Project-T3/.claude/skills/jnpm-cli/scripts/jnpm_cli.py"):
-            file = self.root / name
-            file.parent.mkdir(parents=True, exist_ok=True)
-            file.touch()
+        (self.root / "AGENTS.md").touch()
         with patch.object(Path, "home", return_value=self.home), \
-             patch.dict(os.environ, JNPM_LOOP_WORKSPACE=str(self.root)), \
+             patch.object(os, "environ", dict(os.environ, JNPM_LOOP_WORKSPACE=str(self.root))), \
              patch.object(claude, "readonly_call", side_effect=self.call):
             self.assertEqual(4, claude.main(["scan"])["pendingCount"])
             self.assertEqual("empty", claude.main(["status"])["action"])
@@ -101,16 +98,19 @@ class ClaudeLoopTests(unittest.TestCase):
             self.assertEqual(3, len(list(directory.glob("*/report.json"))))
             self.assertEqual([30105, 30104], claude.main(["start"])["issues"])
 
-    def test_offline_subprocess_uses_project_cli_from_other_directory(self):
-        skills = self.root / "Project-T3/.claude/skills"
+    def test_offline_subprocess_uses_repo_cli_from_other_directory(self):
         (self.root / "AGENTS.md").touch()
-        (skills / "issue-detail").mkdir(parents=True)
-        (skills / "issue-detail/SKILL.md").touch()
-        cli = skills / "jnpm-cli/scripts/jnpm_cli.py"
+        self.assertFalse((self.root / "Project-T3/.claude").exists())
+        repo = self.home / "Unity agent"
+        adapter = repo / "tools/jnpm-adapter"
+        adapter.mkdir(parents=True)
+        for source in Path(claude.__file__).parent.glob("*.py"):
+            shutil.copyfile(source, adapter / source.name)
+        cli = repo / ".agents/skills/jnpm-cli/scripts/jnpm.py"
         cli.parent.mkdir(parents=True)
-        cli.write_text('''import json, sys
+        cli.write_text('''import json, os, sys
 from pathlib import Path
-assert Path.cwd() == Path(__file__).resolve().parents[4]
+assert Path.cwd() == Path(os.environ["JNPM_LOOP_WORKSPACE"]) / "Project-T3"
 assert sys.argv[1] == "call"
 responses = {"getCurrentUser": {"id": 77},
              "getIssuePriorities": [{"id": 3, "fullName": "高"}],
@@ -122,7 +122,7 @@ print(json.dumps({"ok": True, "data": responses[sys.argv[2]]}))
 
         def run(*args):
             return json.loads(subprocess.check_output(
-                [sys.executable, "-B", "-X", "utf8", claude.__file__, *args], env=env,
+                [sys.executable, "-B", "-X", "utf8", str(adapter / "claude.py"), *args], env=env,
                 cwd=self.home, encoding="utf-8", timeout=30))
 
         batch = run("start", "--limit", "1")["batch"]

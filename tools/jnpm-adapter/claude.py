@@ -10,7 +10,7 @@ import uuid
 
 from adapter import number, transaction, workspace_root
 from investigation import decide, result, validate
-from preview import preview, readonly_call
+from preview import JNPM_CLI, preview, readonly_call
 from reports import export
 
 
@@ -24,9 +24,9 @@ def workspace():
     if not root.is_absolute():
         raise ValueError("JNPM_LOOP_WORKSPACE must be absolute")
     root = root.resolve(strict=True)
-    skills = root / "Project-T3/.claude/skills"
-    for required in (root / "AGENTS.md", skills / "issue-detail/SKILL.md",
-                     skills / "jnpm-cli/scripts/jnpm_cli.py"):
+    if not (root / "Project-T3").is_dir():
+        raise ValueError("missing Project-T3 workspace")
+    for required in (root / "AGENTS.md", JNPM_CLI):
         if not required.is_file():
             raise ValueError(f"missing workspace entry: {required}")
     return root

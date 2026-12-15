@@ -1,6 +1,6 @@
 ---
 name: download-run-pc-zip
-description: ADP / JN Workflow 内网包体链接、包体地址、App ID 或应用详情页。列出 Windows 包体、PC 包体和测试包 ZIP，按授权执行包体下载、解压与启动。Windows/PC ZIP package download, extract and run.
+description: Windows / PC ZIP 包体下载、整包解压与启动。使用 ADP 内网包体链接、包体地址或 App ID 获取指定测试包。Windows/PC ZIP package download, extract and run.
 ---
 
 # Download And Run PC Zip
