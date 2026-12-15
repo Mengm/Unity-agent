@@ -12,6 +12,15 @@ SKILLS = Path(__file__).resolve().parents[1] / ".agents/skills"
 
 
 class Investigation(unittest.TestCase):
+    def test_evidence_reuse_keeps_independent_verification(self):
+        reference = "unity-squad-core/references/evidence-reuse.md"
+        guide = (SKILLS / reference).read_text(encoding="utf-8")
+        for term in ("同版同文件", "仅在原查询范围内成立", "在途动作", "独立评审查原件",
+                     "独立测试重新执行必测", "新角色可独立首次读取", "上下文压缩"):
+            self.assertIn(term, guide)
+        for path in ("unity-squad/SKILL.md", "unity-squad-core/references/investigation.md"):
+            self.assertIn("evidence-reuse.md", (SKILLS / path).read_text(encoding="utf-8"))
+
     def test_complex_investigations_have_an_owner_and_independent_review(self):
         squad = (SKILLS / "unity-squad/SKILL.md").read_text(encoding="utf-8")
         guide = (SKILLS / "unity-squad-core/references/investigation.md").read_text(encoding="utf-8")

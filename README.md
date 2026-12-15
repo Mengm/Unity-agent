@@ -27,6 +27,8 @@
 
 ## JNPM V2.2 · 单 Orca Claude Bot（试点）
 
+复杂调查交给主责专家，主会话按[阶段和角色复用证据](.agents/skills/unity-squad-core/references/evidence-reuse.md)。引擎自测和独立复测可使用 [unity-engine-test](.agents/skills/unity-engine-test/SKILL.md)。[本地会话统计](docs/skill-usage.md)用于核实实际调用与重复读取，独立于工单收件协议。
+
 1. 在 Orca 登记现有 [T3-FullStack 工作区](T3-FullStack/AGENTS.md)，在本机创建一个 Claude Code Bot，身份使用 [Unity工程协调官](bots/claude/unity_coordinator.md)。若名称不同，设置 `JNPM_ORCA_BOT`。
 2. 按上面的命令预览、安装和检查，在新 Chat 核实 `/find-local-skill` 和自定义角色。再按 [JNPM Adapter](tools/jnpm-adapter/README.md) 运行 `bot demo` 验证原生子代理、真人问答和双通道交付。
 3. 每单独立 Chat，串行使用同一工作区。`bot once` 只调查，`bot plan` 只确认方案，`bot resolve` 才允许在原 Chat 真人批准本版方案后实施。Claude Code 在原 Chat 自主补证、处理审批与返工，报告后只回一次 `done`。Python 等待结束并串行结算，收件中断用 `bot wait` 接回原单，不重新派发。
