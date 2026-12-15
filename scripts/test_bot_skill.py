@@ -15,6 +15,24 @@ import install_bot_skill as finder
 import install_links as links
 
 
+class BotProtocol(unittest.TestCase):
+    def test_protocol_selected_by_original_handoff(self):
+        root = Path(__file__).resolve().parents[1]
+        identity = (root / "bots/claude/unity_coordinator.md").read_text(encoding="utf-8")
+        for term in ("JNPM V2.2", "unversioned V2.1", "exactly one done reply",
+                     "next useful authorized step", "Before modifying the project"):
+            self.assertIn(term, identity)
+        refs = root / ".agents/skills/unity-squad/references"
+        protocol = (refs / "orca-host.md").read_text(encoding="utf-8")
+        for term in ("orca-host-v2.1.md", "AskUserQuestion", "只读方案获确认后仍不实施",
+                     "均不发机器回执", "先在原 Chat", "只发一次", "不盲目重发"):
+            self.assertIn(term, protocol)
+        self.assertNotIn("needs_approval", protocol)
+        example = protocol.split("<原标记> ", 1)[1].splitlines()[0]
+        self.assertEqual({"status", "result", "summary"}, set(json.loads(example)))
+        self.assertIn("needs_approval", (refs / "orca-host-v2.1.md").read_text(encoding="utf-8"))
+
+
 class BotFinder(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()

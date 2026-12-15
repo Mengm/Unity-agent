@@ -1,10 +1,10 @@
 # JNPM 单工单执行
 
-## V2.1：单工作区、单 Claude Bot、每单独立 Chat
+## V2.2 单工作区、单 Claude Bot、每单独立 Chat
 
 在运行 Bot 的同一 Windows 用户和 Claude 配置下，先按下文设置 Bot 名称。从 Unity-agent 根目录运行 `.\setup.bat` 预览，再用 `.\setup.bat --apply` 安装 Claude Code 角色和 [Bot 专用双库查找入口](../orca/templates/claudecode/skills/find-local-skill/SETUP.md)，`.\setup.bat --check` 核对本地配置。该流程不创建 Bot。`.\setup.bat --check-bot` 在下文 `bot check` 的基础上核对 Bot 专用入口、Claude 联接及两库检索，不派单。新 Chat 中还要核实 `unity_*` 角色和 `/find-local-skill` 实际可用。
 
-本机已有 T3 三仓入口需在 Orca 登记。用 Orca 的 **Bots → 新建 Bot** 创建 **Unity工程协调官**，运行位置选这台电脑，Agent 选 **Claude Code**，使用现有 T3 工作区，身份复制[单 Bot 模板](../../bots/claude/unity_coordinator.md)正文。只用一个 Bot。可用 `--bot <名称>` 或 `JNPM_ORCA_BOT` 指定已有同用途 Claude Bot，例如 `$env:JNPM_ORCA_BOT = 'claudeCode'`；未设置时 `collect` 复用在途单保存的名称和 ID。启动后不要更换 Bot。工具权限和用户问答由 Orca 宿主管理。**新工单的启动模式看 Bot 设置 → 智能体 → 权限，不是上一张工单的聊天权限。** 已打开的支线 Chat 需单独核对。变更若提示下一条消息生效，不会追溯处理旧提示。不要将工具权限视为业务审批。复用已有 Bot 时核对其 SOUL.md 中的原生只读调查职责，避免宿主默认要求 Orca Worker 而本流程禁止 Worker 的冲突。解除阻塞后在原 Chat 续办，再以 `bot wait` 接回收件，不重新派发。
+本机已有 T3 三仓入口需在 Orca 登记。用 Orca 的 **Bots → 新建 Bot** 创建 **Unity工程协调官**，运行位置选这台电脑，Agent 选 **Claude Code**，使用现有 T3 工作区，身份复制[单 Bot 模板](../../bots/claude/unity_coordinator.md)正文。只用一个 Bot。可用 `--bot <名称>` 或 `JNPM_ORCA_BOT` 指定已有同用途 Claude Bot，例如 `$env:JNPM_ORCA_BOT = 'claudeCode'`；未设置时 `collect` 复用在途单保存的名称和 ID。启动后不要更换 Bot。工具权限和用户问答由 Orca 宿主管理。**新工单的启动模式看 Bot 设置 → 智能体 → 权限，不是上一张工单的聊天权限。** 已打开的支线 Chat 需单独核对。变更若提示下一条消息生效，不会追溯处理旧提示。不要将工具权限视为业务审批。复用已有 Bot 时核对其 SOUL.md 中的原生只读调查职责，避免宿主默认要求 Orca Worker 而本流程禁止 Worker 的冲突。原 Chat 处理审批、补证、返工和验收。仅在收件进程已退出时用 `bot wait` 接回原任务。
 
 ```powershell
 $d = 'tools/jnpm-adapter/dispatcher.py'
@@ -15,13 +15,13 @@ python -B -X utf8 $d bot wait                  # 进程意外退出后，仅接�
 python -B -X utf8 $d bot collect               # 兼容入口：仅对账一次；不要和运行中的收件进程并用
 ```
 
-**审批人在 Orca → Bots → 选定的 Claude Bot → 对应单号的独立 Chat 中操作。** `needs_tool_permission`（如 `Allow Read?`）是工具访问权限，核对目标后仅按需允许，不是业务批准。`needs_approval` 才是方案待批。两种状态都不会释放工作区。 对照本版方案、授权范围、风险和必测用例，在原生真人问答里明确批准该版、要求修订、继续调查或拒绝。仅有普通聊天、其他 Bot 回复或 gate-resolve 不算授权。没有可核对的真人问答时不允许实施。不要在 Home Chat 或另一个工单下批准。`bot collect` 只收件，不代签、不触发修改。若原会话没有真人问答或原生 Agent 能力，演练不通过，不应上线。
+**审批人在 Orca → Bots → 选定的 Claude Bot → 对应单号的独立 Chat 中操作。** 工具权限只允许相应访问。审批由 Chat 内的协调官核实，等待期间工作区保持占用。对照本版方案、授权范围、风险和必测用例，在原生真人问答里明确批准该版、要求修订、继续调查或拒绝。仅有普通聊天、其他 Bot 回复或 gate-resolve 不算授权。没有可核对的真人问答时不允许实施。不要在 Home Chat 或另一个工单下批准。`bot collect` 只收件，不代签、不触发修改。若原会话没有真人问答或原生 Agent 能力，演练不通过，不应上线。
 
 完成演练且核实目标宿主真实权限后，以下命令才用于真实任务：
 
 ```powershell
 python -B -X utf8 $d bot once --issue <ID>     # 新建只读调查 Chat，省略单号取队首
-python -B -X utf8 $d bot run --limit 3         # 冻结最多三单串行只读，逐单等双通道交付
+python -B -X utf8 $d bot run --limit 3         # 冻结最多三单串行只读，逐单等结束通知
 python -B -X utf8 $d bot serve --limit 3 --interval 300  # 空闲时等新单，最多自动派三次，只读
 python -B -X utf8 $d bot plan --issue <ID>     # 真实只读方案验证，批准也不实施
 python -B -X utf8 $d bot resolve --issue <ID>  # 修复测试，允许取证和复现，改工程前等原聊天批准
@@ -30,15 +30,19 @@ python -B -X utf8 $d bot resolve --issue <ID> --bugfix-from-investigation <已�
 
 两种 `resolve` 入口均允许本单查询构建、取日志、下载同版辅助文件及包体、解压、安装、启动、复现与测试。只需查记录时用 `once`。优先在独立目录复用同版文件。修改工程前由原聊天确认具体方案，提交、发布、关闭工单各需单独批准，不自动执行。
 
-最后一条仅用于用户明确要求把已完成的只读调查转入 Bugfix 修复测试。轮次取上次交接的 generation，和方案版本、JNPM 退回次数分别记录。派单前重新扫描本账号待修复单，核对同一 Bot、工作区、当前轮次和已归档的 `once / investigated` 双通道交付。原聊天和报告原样保留，新一轮独立占用槽位。重复命令、已退回或转派的单、其他终态不能复用原调查。新聊天重新核实证据并等待本版方案获批，修复后由独立评审和测试核对同一候选。
+最后一条仅用于用户明确要求把已完成的只读调查转入 Bugfix 修复测试。轮次取上次交接的 generation，和方案版本、JNPM 退回次数分别记录。派单前重新扫描本账号待修复单，核对同一 Bot、工作区、当前轮次和已归档的 `once / investigated` 结果。原聊天和报告原样保留，新一轮独立占用槽位。重复命令、已退回或转派的单、其他终态不能复用原调查。新聊天重新核实证据并等待本版方案获批，修复后由独立评审和测试核对同一候选。
 
-所有派单命令默认在当前进程自动等待专用回信终端（`--peek --wait`，不消费 Bot 消息），并在状态变化时向 stderr 输出进度。`bot status` 从另一个终端查看，不干预收件。审批和权限等待期间仍保留该单；每单默认等 1800 秒，可用 `--timeout` 调整。超时退出 3，原 Chat 不取消，槽位不释放；用 `bot wait` 续收原单，不重派。`blocked` 停止并保留现场。`run` 只在每单正常结算后派发清单下一项；`serve` 每次重新取队首，限额耗尽退出。等待进程中断后不会自动补派其余工单。
+### 派发与恢复
 
-**双通道交付**：Bot 先回复机器终态，再在原聊天给出含单号、版号、结论、证据、下一步及同一摘要的中文最终正文。收件器从实际聊天记录核对，不把 `NO_REPLY`、工具结果或用户消息算作报告。`needs_report` 时只在原 Chat 请 Bot 补发中文正文，禁止重发终态；核验后归档 `report`，回收专用终端并释放槽位。
+- Python 对外只区分待派 `pending`、在途 `running`、已结算 `done`。无记录时 `bot status` 返回 `idle`。占用和派发、回收中的内部检查点用于故障恢复。方案、权限、等待材料和后台任务留在原 Chat。
+- 默认在当前进程用 `--peek --wait` 等待结束，不设 1800 秒上限。可用 `--timeout 秒数` 限制每单等待，超时退出 3，原任务和占用保留。重启后用 `bot wait` 接回原单，`bot collect` 只核对一次。等待进程中断后不自动补派整批。不要同时启动多个收件器。
+- `run`、`serve` 在上一单有效结算后派发下一单，分别按冻结清单、实时队首取单，达到限额退出。单张工单明确取消或未解决并结束也算结算。若要停止整批，须停止调度进程。暂停、等待或超时都不会派下一单。
+- V2.2 在所有任务结束后先在 Chat 展示中文报告，再向原 handoff 回复一次带标记的 `{"status":"done","result":"verified","summary":"脱敏结果"}`。完整报告和审批证据留在 Chat。收件器只核实绑定、结束通知和专用终端，回收后归档摘要并释放工作区。单次 Turn 结束、长时间空闲或等待用户都不结算。
+- 旧交接继续使用 [V2.1 协议](../../.agents/skills/unity-squad/references/orca-host-v2.1.md)。历史中间消息不触发状态切换，旧终态仍需核对原 Chat 的匹配正文。缺失时只补正文，不重发回执。升级期间保留旧库及 Chat，已投递任务不切换协议。
 
 **等待审批、待补材料、状态不明、回执不全或终端未回收都占住唯一槽位**。不要在旧系统、其他账号或其他机器并行启动同一工程。实际 JNPM 任务使用 `~/.unity-agent/jnpm-loop/` 下的账号库；另在同一目录的 `orca-host.sqlite` 存本机单通道、Bot ID、原消息及 Chat ID 和脱敏回执。已绑定会话的历史任务不重新派发，也不能由新 Chat 接管。`--worktree path:...` 只是 Orca 选择已有工作区的 CLI 语法，不创建、切换或删除任何 Git 工作树。
 
-[单聊天协议](../../.agents/skills/unity-squad/references/orca-host.md)规定了问答与回执格式。Orca Chat ID 是宿主定位符，不冒充底层 Claude UUID。Python 核实消息线程、Bot 身份、方案版本和终态，不能通过外部 CLI 独立认证真人，`verified` 是 Bot 报告而不是发放权限的信号，不会自动关闭工单。若投递不明，保留原聊天和专用回信终端，只对账、不要重发或删库。没有建立回信地址、原消息丢失或无法确认参与者已停止时需人工核实。
+[单聊天协议](../../.agents/skills/unity-squad/references/orca-host.md)规定了问答与回执格式。Orca Chat ID 是宿主定位符，不冒充底层 Claude UUID。Python 核实消息线程和 Bot 身份。真人决定仅由原会话核实，`verified` 只用于本地归档，不自动关闭工单。若投递不明，保留原聊天和专用回信终端，只对账、不要重发或删库。没有建立回信地址、原消息丢失或无法确认参与者已停止时需人工核实。
 
 工作区按 `JNPM_LOOP_WORKSPACE`（绝对路径）、`~/orca/jnpm-adapter/workspace.json`、仓库内 `T3-FullStack` 的顺序选取。派单器和 Bot 统一使用 [共享 JNPM CLI 与字段规则](../../.agents/skills/jnpm-cli/SKILL.md)，启动和核单均不依赖项目的工单技能。独立日志和资源清单直接用 [ADP](../../.agents/skills/adp-issue-analysis/SKILL.md) 按文件名获取。仅预览同一账号库的待派清单可运行 `python -B -X utf8 tools/jnpm-adapter/claude.py scan`，不会启动 Bot。
 

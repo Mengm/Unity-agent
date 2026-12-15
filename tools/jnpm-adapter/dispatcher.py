@@ -26,7 +26,7 @@ if __name__ == '__main__':
         if output.get('timed_out'):
             raise SystemExit(3)
         status = output.get('status')
-        if sys.argv[1:3] != ['bot', 'status']:
+        if sys.argv[1:2] != ['bot']:
             if status in ('needs_input', 'needs_approval', 'needs_tool_permission', 'needs_report'):
                 raise SystemExit(3)
             if status in ('failed', 'blocked', 'withdrawn'):

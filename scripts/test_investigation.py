@@ -12,6 +12,16 @@ SKILLS = Path(__file__).resolve().parents[1] / ".agents/skills"
 
 
 class Investigation(unittest.TestCase):
+    def test_investigation_continues_across_paths_and_questions(self):
+        guide = (SKILLS / "unity-squad-core/references/investigation.md").read_text(encoding="utf-8")
+        self.assertNotRegex(guide, "最多 4 轮主查|2 轮复核|30 分钟软预算后不再追加")
+        for term in ("每 30 分钟检查", "改查其他假设", "新证据改变判断", "工程外受控对照",
+                     "目标版本存在具体缺陷", "事故关联未确认", "全部有效路径耗尽"):
+            self.assertIn(term, guide)
+        squad = (SKILLS / "unity-squad/SKILL.md").read_text(encoding="utf-8")
+        for term in ("答复后继续原任务", "直接执行下一项", "在途任务", "不扩大授权", "最多三版候选"):
+            self.assertIn(term, squad)
+
     def test_standalone_evidence_does_not_require_package_skills(self):
         guide = (SKILLS / "unity-squad-core/references/investigation.md").read_text(encoding="utf-8")
         routes = "\n".join(line for line in guide.splitlines() if line.startswith("|"))

@@ -25,10 +25,10 @@
 
 安装后新开 Claude Code 会话，用 `/agents` 核对 `unity_*` 角色。仓库更新后无需复制文件；移动仓库后需重新核对联接。需要其他客户端或共享技能时，参见[四端安装与检查](.agents/skills/README.md#four-clients)。
 
-## JNPM V2.1 · 单 Orca Claude Bot（试点）
+## JNPM V2.2 · 单 Orca Claude Bot（试点）
 
 1. 在 Orca 登记现有 [T3-FullStack 工作区](T3-FullStack/AGENTS.md)，在本机创建一个 Claude Code Bot，身份使用 [Unity工程协调官](bots/claude/unity_coordinator.md)。若名称不同，设置 `JNPM_ORCA_BOT`。
 2. 按上面的命令预览、安装和检查，在新 Chat 核实 `/find-local-skill` 和自定义角色。再按 [JNPM Adapter](tools/jnpm-adapter/README.md) 运行 `bot demo` 验证原生子代理、真人问答和双通道交付。
-3. 每单独立 Chat，串行使用同一工作区。`bot once` 只调查，`bot plan` 只确认方案，`bot resolve` 才允许在原 Chat 真人批准本版方案后实施。等待审批或状态不明时不派下一单；收件中断用 `bot wait` 接回原单，不重新派发。
+3. 每单独立 Chat，串行使用同一工作区。`bot once` 只调查，`bot plan` 只确认方案，`bot resolve` 才允许在原 Chat 真人批准本版方案后实施。Claude Code 在原 Chat 自主补证、处理审批与返工，报告后只回一次 `done`。Python 等待结束并串行结算，收件中断用 `bot wait` 接回原单，不重新派发。
 
-[进度与交接](docs/jnpm-loop-progress.md)：真实工单已验证调查、方案复核、人工决策和双通道收件；真实 Unity 修复及回归仍待验证。
+[进度与交接](docs/jnpm-loop-progress.md)：V2.1 已验证调查、方案复核、人工决策和双通道收件。V2.2 已回放历史回执，新单自主推进和真实 Unity 修复回归仍待验证。
