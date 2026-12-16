@@ -13,7 +13,7 @@ import install_bot_skill
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILLS = ROOT / ".agents/skills"
-USER_SKILLS = ("bytedance-auth", "bytedance-codebase", "find-local-skill")
+USER_SKILLS = ("bytedance-auth", "bytedance-codebase", "find-local-skill", "goal-setter")
 RETIRED = {"unity-squad", "unity-squad-core", "unity-crash-squad", "unity-performance-squad",
            "unity-bugfix-squad", "unity-engine-squad"}
 

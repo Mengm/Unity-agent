@@ -145,6 +145,12 @@ def claude_readonly(name):
             or meta["effort"] not in ("low", "medium", "high", "xhigh")
             or meta["tools"] != ["Read", "Grep", "Glob"]):
         raise ValueError(f"Invalid read-only Claude role: {source}")
+    # Embed the method: the read-only JNPM agent cannot invoke Skill, and demo cannot read files.
+    if name == 'unity_goal_setter':
+        skill, method = document(SKILLS / 'goal-setter/SKILL.md')
+        if skill.get('name') != 'goal-setter' or skill.get('disable-model-invocation') or not method:
+            raise ValueError('Expected an available goal-setter skill')
+        body += '\n\n' + method
     marker = MARKER + source.relative_to(SOURCES).as_posix()
     header = yaml.safe_dump(meta, allow_unicode=True, sort_keys=False, width=1000)
     return source.name, f"---\n{marker}\n{header}---\n\n{body}\n"

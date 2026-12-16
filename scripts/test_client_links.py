@@ -55,8 +55,18 @@ class Clients(unittest.TestCase):
                 self.assertNotIn('permissionMode', meta)
                 self.assertIn(gen.MARKER + f'claude/{name}.md', outputs[role])
 
+    def test_goal_setter_embeds_daily_skill_only_in_the_readonly_setter(self):
+        skill, method = gen.document(gen.SKILLS / 'goal-setter/SKILL.md')
+        self.assertEqual(skill['name'], 'goal-setter')
+        self.assertNotIn('model', skill)
+        meta, body = gen.document(gen.ROOT / '.claude/agents/unity_goal_setter.md')
+        self.assertEqual(meta['model'].split('/')[-1], 'gpt-6.3-astra')
+        self.assertEqual(meta['effort'], 'high')
+        self.assertEqual(body.count(method), 1)
+        self.assertNotIn(method, gen.claude_readonly('unity_reviewer')[1])
+
     def test_skill_entrypoints_are_independent(self):
-        self.assertEqual(set(links.USER_SKILLS), {"bytedance-auth", "bytedance-codebase", "find-local-skill"})
+        self.assertEqual(set(links.USER_SKILLS), {'bytedance-auth', 'bytedance-codebase', 'find-local-skill', 'goal-setter'})
         self.assertFalse((gen.ROOT / ".claude/commands/unity-squad.md").exists())
         for name in links.RETIRED:
             self.assertFalse((gen.SKILLS / name / "SKILL.md").exists())

@@ -4,6 +4,8 @@
 
 支持原生目标的客户端可以显式使用 `/goal`。普通对话、原生目标和自动工单的权限边界见[设计与迁移说明](docs/design/skill-first.md)。JNPM 新派单在本机 Orca Claude Code Bot 的独立 Chat 中自动发送原生 `/goal`，遵守原单的[宿主协议](tools/jnpm-adapter/protocol/orca-host.md)。
 
+日常可以用 [goal-setter](.agents/skills/goal-setter/SKILL.md) 整理需求，例如 `/goal-setter 把上面的讨论整理成可粘贴的 /goal，保留只读限制`。它只拟定目标，不启动循环。仓库技能目录联接或[四端安装](.agents/skills/README.md#four-clients)提供技能入口；下面只安装角色的流程不会注册全局技能。JNPM 的只读制定员在生成时已包含同一套规则。
+
 ## Windows 安装 Claude Code Custom Agents
 
 在运行 Claude Code 或 Orca 的同一 Windows 账号下，从本仓库根目录运行 [setup.bat](setup.bat)。角色安装需要 Python 3.11+ 和 PyYAML。首次安装两个 CLI 还需 Node.js、npm 和字节内网。

@@ -1,6 +1,6 @@
 # Skill 分类索引
 
-本检出共 **92 个 skill，11 类用途**。点击名称可打开对应的 `SKILL.md`。也可以按来源查看 [Matt Pocock 技能导航](#matt-pocock)。
+本检出共 **93 个 skill，11 类用途**。点击名称可打开对应的 `SKILL.md`。也可以按来源查看 [Matt Pocock 技能导航](#matt-pocock)。
 
 未随本检出提供的 `ask-matt`、`report-shadercompile-errors`、`renderdoc-analyze` 按名查找，不计入统计。
 
@@ -9,7 +9,7 @@
 | 类型 | 数量 |
 |---|---:|
 | [Unity 源码与评审](#unity-research) | 3 |
-| [需求规划与任务执行](#planning) | 11 |
+| [需求规划与任务执行](#planning) | 12 |
 | [架构设计与代码质量](#engineering) | 7 |
 | [Unity 构建发布与包体操作](#build) | 10 |
 | [性能采集与内存分析](#performance) | 5 |
@@ -74,7 +74,7 @@ lark-cli auth login --scope docx:document:readonly
 
 **Claude Code 和 Orca** 在 Windows 仓库根目录先运行 `.\setup.bat` 预览，确认后执行 `.\setup.bat --apply` 和 `.\setup.bat --check`。该流程和以下四端流程都会为已配置的本机 Claude Bot 生成 [find-local-skill 双库入口](../../tools/orca/templates/claudecode/skills/find-local-skill/SETUP.md)，单独计数，不增加用户级联接。用 `.\setup.bat --check-bot` 核对在线 Bot 和检索结果。仅安装 Claude 专用及共享角色时使用 `scripts/install_links.py --claude-agents` 配合 `--dry-run`、`--install` 和 `--check`。详见[安装入口](../../README.md)。
 
-四端向三个用户级技能目录联接 `bytedance-auth`、`bytedance-codebase` 和 [find-local-skill](find-local-skill/SKILL.md)。Codex 和 Gemini CLI 共用一处，Claude Code 和 Antigravity 各一处。查找入口从仓库按问题定位专业技能，跨项目使用无需安装全部技能。Orca 的同名专用入口另支持 T3 项目库。
+四端向三个用户级技能目录联接 `bytedance-auth`、`bytedance-codebase`、[find-local-skill](find-local-skill/SKILL.md) 和 [goal-setter](goal-setter/SKILL.md)。Codex 和 Gemini CLI 共用一处，Claude Code 和 Antigravity 各一处。查找入口从仓库按问题定位专业技能，跨项目使用无需安装全部技能。Orca 的同名专用入口另支持 T3 项目库。
 
 完整技能库位于 `.agents/skills`，仓库内部的 `.claude/skills` 仍指向这里。升级时识别本检出的旧小队联接，即使源目录已移除也能归档。仅在用户级和原 Bot 的预览结果与预期一致时执行安装。
 
@@ -90,7 +90,7 @@ python -B -X utf8 scripts/generate_agents.py --check
 
 从全量安装升级时，先检查 `--dry-run` 列出的 `Archive`。执行 `--install` 或 `--repair` 会补齐缺失项，并把指向当前仓库同名技能的多余联接（含旧 Codex 别名）移到 `~/Unity-agent-links-<时间>/`，保留原目录结构。实体技能、系统文件和其他来源的无关入口保持原样。需要撤回时，先确认原位空闲，再将备份联接移回对应目录。不要递归删除联接。
 
-遇到 `Conflict` 时先核对同名项，合并要保留的差异后使用 `--repair --adopt` 备份并切换。用户角色目录存在其他角色时脚本会停止。验收时 `--check` 应报告 14 个联接（9 个技能、4 个角色目录、1 个仓库内部联接），待修改、冲突和待归档均为 0。新开会话刷新技能列表。新增仓库技能不会增加用户级入口。
+遇到 `Conflict` 时先核对同名项，合并要保留的差异后使用 `--repair --adopt` 备份并切换。用户角色目录存在其他角色时脚本会停止。验收时 `--check` 应报告 17 个联接（12 个技能、4 个角色目录、1 个仓库内部联接），待修改、冲突和待归档均为 0。新开会话刷新技能列表。只有 `USER_SKILLS` 中列出的技能才会联接到用户目录。
 
 | 客户端 | 用户级角色目录 | 用户级 Skill 入口 |
 |---|---|---|
@@ -120,6 +120,7 @@ python -B -X utf8 scripts/generate_agents.py --check
 | Skill | 用途 |
 |---|---|
 | `ask-matt` | 根据当前问题选择合适的 skill 和工作流。 |
+| [goal-setter](goal-setter/SKILL.md) | 从讨论或任务材料拟定目标、逐项验收依据及停止条件，可输出 `/goal` 草案，不启动执行。 |
 | [grill-me](grill-me/SKILL.md) | 通过连续访谈澄清计划与设计。 |
 | [grill-with-docs](grill-with-docs/SKILL.md) | 访谈澄清设计，并同步沉淀 ADR 和术语。 |
 | [grilling](grilling/SKILL.md) | 深入追问并检验计划、决策或想法。 |
