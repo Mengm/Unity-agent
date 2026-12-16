@@ -1,6 +1,6 @@
 ---
 name: unity-source-research
-description: 为 Unity 引擎小队只读核实源码入口、接口约束和备选方案；适用于引擎、包或 T3 工程的方案调研。
+description: Unity 源码调研。只读核实引擎、包或 T3 工程的源码入口、跨仓调用链、接口约束和备选方案。
 ---
 # 源码调研
 

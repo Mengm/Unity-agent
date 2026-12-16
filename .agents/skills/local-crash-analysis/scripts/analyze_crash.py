@@ -3,7 +3,7 @@
 Unity 本地崩溃分析工具 v2
 - 使用 Windows dbghelp.dll (ctypes)，无需 pdbparse / MSVC
 - 依赖：pip install minidump pefile
-- 用法：python analyze_crash.py <crash_folder> [--metadata <global-metadata.dat>]
+- 用法：python analyze_crash.py <crash_folder|file.dmp> [--output -]
         文件夹可直接放 crash.dmp，也可以是 Unity 生成的含子文件夹的结构
 """
 
@@ -64,7 +64,7 @@ def access_violation_hint(exc_info):
 
 # ─── 文件自动发现 ──────────────────────────────────────────────────────────────
 
-def discover_files(crash_folder: Path, log_override=None, metadata_override=None):
+def discover_files(crash_folder: Path, log_override=None, metadata_override=None, dump=None):
     """
     在 crash_folder 及其一级子文件夹中查找：
     - crash.dmp
@@ -73,7 +73,7 @@ def discover_files(crash_folder: Path, log_override=None, metadata_override=None
     - global-metadata.dat
     """
     result = {
-        "dmp": None,
+        "dmp": dump,
         "player_log": None,
         "pdbs": [],   # list of Path
         "dlls": [],   # list of Path
@@ -81,9 +81,9 @@ def discover_files(crash_folder: Path, log_override=None, metadata_override=None
     }
 
     # crash.dmp / Player.log：根目录 + 一级子目录
-    search_dirs = [crash_folder] + sorted(
-        [d for d in crash_folder.iterdir() if d.is_dir()]
-    )
+    search_dirs = [crash_folder]
+    if dump is None:  # 指定单个转储时，避免混入其他事故子目录的日志。
+        search_dirs.extend(sorted(d for d in crash_folder.iterdir() if d.is_dir()))
     for d in search_dirs:
         if result["dmp"] is None and (d / "crash.dmp").exists():
             result["dmp"] = d / "crash.dmp"
@@ -753,16 +753,18 @@ def main():
         description="Unity 本地崩溃分析（离线，使用 dbghelp.dll，无需 WinDbg）",
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    parser.add_argument("crash_folder", help="崩溃文件夹（含 crash.dmp / PDB / DLL）")
+    parser.add_argument("source", type=Path, help="崩溃文件夹或指定的 .dmp 文件")
     parser.add_argument("--metadata", "-m", help="global-metadata.dat 路径（可选）")
     parser.add_argument("--log",      "-l", help="Player.log 路径（默认自动查找）")
-    parser.add_argument("--output",   "-o", help="报告输出路径（默认 <folder>/crash-report.txt）")
+    parser.add_argument("--output",   "-o", help="报告输出路径（默认 <folder>/crash-report.txt，- 仅打印）")
     args = parser.parse_args()
 
-    crash_folder = Path(args.crash_folder)
-    if not crash_folder.exists():
-        print(f"错误：文件夹不存在: {crash_folder}")
-        sys.exit(1)
+    dump = args.source if args.source.is_file() else None
+    if dump and dump.suffix.lower() != ".dmp":
+        parser.error("请指定 .dmp 文件或崩溃文件夹")
+    crash_folder = dump.parent if dump else args.source
+    if not crash_folder.is_dir():
+        parser.error(f"输入不存在: {args.source}")
 
     # 检查依赖（只需要 minidump + pefile）
     missing = []
@@ -780,13 +782,13 @@ def main():
     print(f"{'='*62}\n")
 
     # 自动发现文件
-    files = discover_files(crash_folder, args.log, args.metadata)
+    files = discover_files(crash_folder, args.log, args.metadata, dump)
 
     print("[文件检测]")
     dmp_str  = "OK " + str(files["dmp"]) if files["dmp"] else "MISSING!"
     log_str  = "OK " + str(files["player_log"]) if files["player_log"] else "MISSING (跳过日志分析)"
     meta_str = "OK" if files["metadata"] else "- 无（可选）"
-    print(f"  crash.dmp   : {dmp_str}")
+    print(f"  DMP         : {dmp_str}")
     print(f"  Player.log  : {log_str}")
     print(f"  PDB 文件    : {[f.name for f in files['pdbs']]}")
     print(f"  DLL 文件    : {[f.name for f in files['dlls']]}")
@@ -795,11 +797,6 @@ def main():
     if not files["dmp"]:
         print("错误：未找到 crash.dmp")
         sys.exit(1)
-
-    is_pc = any("gameassembly" in p.name.lower() for p in files["pdbs"])
-    crash_type = "PC 包体崩溃" if is_pc else "Unity Editor 崩溃"
-    print(f"  崩溃类型    : {crash_type}")
-    print()
 
     # PDB 映射
     print("[PDB 匹配]")
@@ -837,7 +834,17 @@ def main():
     print()
 
     # 生成报告
+    modules = {m["display"].lower() for m in dmp_result["modules"]}
+    if modules & {"unityplayer.dll", "gameassembly.dll"}:
+        crash_type = "PC 包体崩溃"
+    elif "unity.exe" in modules:
+        crash_type = "Unity Editor 崩溃"
+    else:
+        crash_type = "未知"
     report = format_report(dmp_result, log_result, crash_type, str(crash_folder))
+    if args.output == "-":
+        print(report)
+        return
 
     output_path = Path(args.output) if args.output else crash_folder / "crash-report.txt"
     with open(output_path, "w", encoding="utf-8") as f:
