@@ -198,7 +198,7 @@ class Host:
 
     def status(self):
         with transaction(self.path) as db:
-            row = db.execute('SELECT active,data FROM handoffs ORDER BY rowid DESC LIMIT 1').fetchone()
+            row = db.execute('SELECT active,data FROM handoffs ORDER BY active=1 DESC, rowid DESC LIMIT 1').fetchone()
             if not row:
                 return {'status': 'idle'}
             return dict(view(json.loads(row['data']), active=bool(row['active'])), occupied=bool(row['active']))

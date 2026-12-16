@@ -54,6 +54,15 @@ class ClaudeLoopTests(unittest.TestCase):
     def first(self):
         return self.loop.advance(self.loop.start(1)["batch"])
 
+    def test_scan_accepts_equivalent_state_directory(self):
+        # preview returns a resolved path, including expanded Windows 8.3 names.
+        alias = self.root / ".." / ".unity-agent" / "jnpm-loop"
+        loop = claude.Loop(alias, self.root, self.call)
+        scan = loop.scan()
+        self.assertEqual(4, scan["pendingCount"])
+        self.assertTrue(loop.path.samefile(scan["database"]))
+        self.assertEqual(0, self.loop.scan()["added"])
+
     def test_cli_three_issues_and_rebuild_reports(self):
         (self.root / "AGENTS.md").touch()
         with patch.object(Path, "home", return_value=self.home), \

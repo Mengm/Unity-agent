@@ -255,6 +255,19 @@ class HostedTests(unittest.TestCase):
         self.host.collect(self.loop)
         self.assertFalse(self.host.status()['occupied'])
 
+    def test_status_prefers_current_owner_over_newer_history(self):
+        first = self.host.start('once', self.loop, 80001)
+        with transaction(self.host.path) as db:
+            # A restored handoff can predate the latest archive.
+            archived = json.loads(db.execute('SELECT data FROM handoffs WHERE active=1').fetchone()[0])
+            archived.update(tag='later', status='done', receipt={'result': 'investigated'})
+            db.execute("INSERT INTO handoffs VALUES('later',NULL,0,?)", (json.dumps(archived),))
+        self.assertEqual(dict(first, occupied=True), self.host.status())
+        self.call.reply('investigated')
+        self.host.collect(self.loop)
+        self.assertFalse(self.host.status()['occupied'])
+        self.assertEqual('later', self.host.status()['tag'])
+
     def test_wait_preserves_ownership_on_timeout_and_resumes_without_send(self):
         result = self.host.start('resolve',self.loop,80001)
         with patch('orca_host.time.monotonic',side_effect=[0, 10]):

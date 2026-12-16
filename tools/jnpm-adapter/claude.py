@@ -34,12 +34,13 @@ def workspace():
 
 class Loop:
     def __init__(self, directory, root, call):
-        self.directory = directory
+        # Match preview's canonical database path even for Windows short names.
+        self.directory = Path(directory).resolve()
         self.root = root
         self.project = (root / "Project-T3").resolve(strict=True)
         self.call = call
         self.owner = number(call(["call", "getCurrentUser"])["data"]["id"])
-        self.path = directory / f"jnpm-5029-{self.owner}.sqlite"
+        self.path = self.directory / f"jnpm-5029-{self.owner}.sqlite"
 
     def scan(self):
         snapshot = preview(self.call, self.directory, summary=True)
