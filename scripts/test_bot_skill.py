@@ -209,22 +209,37 @@ class BotFinder(unittest.TestCase):
     @unittest.skipUnless(os.name == "nt", "Windows setup")
     def test_setup_preview_apply_check_and_stale_entry(self):
         agents = self.home / ".claude/agents"
+        # Keep the batch entry point under test without touching real logins.
+        tools = self.home / "mock tools"
+        tools.mkdir()
+        self.env["PATH"] = str(tools) + os.pathsep + self.env["PATH"]
+        (tools / "bytedcli.cmd").write_text(
+            '@echo off\nif not "%*"=="--no-auto-upgrade --site cn --json auth status" exit /b 2\n'
+            'echo {"status":"success","data":{"authenticated":true}}\n')
+        lark = tools / "lark-cli.cmd"
+        lark.write_text('@echo off\nif not "%*"=="auth status --json --verify" exit /b 2\n'
+                        'echo {"identity":"user","verified":true,"identities":{"user":'
+                        '{"status":"ready","tokenStatus":"valid","scope":"docx:document:readonly"}}}\n')
 
         def setup(*args, expected=0):
             result = subprocess.run([self.env["COMSPEC"], "/d", "/c", str(finder.ROOT / "setup.bat"), *args],
                                     env=self.env, cwd=self.home, capture_output=True, timeout=30)
             self.assertEqual(result.returncode, expected, (result.stdout, result.stderr))
+            return result.stdout
 
         try:
-            setup()
+            self.assertIn(b"bytedcli", setup())
             self.assertFalse(self.skill.target.exists())
-            setup("--apply")
+            self.assertIn(b"Verified Feishu user", setup("--apply"))
             setup("--check")
             self.assertEqual(self.skill.state(), "Current")
             (self.skill.target / "SKILL.md").write_text("old")
             setup("--check", expected=1)
             setup("--apply")
             self.assertEqual(self.skill.state(), "Current")
+            lark.write_text('@echo off\necho {"error":{"type":"config","subtype":"not_configured"}} 1>&2\nexit /b 3\n')
+            setup("--check", expected=1)
+            setup("--check", "--skip-cli")
         finally:
             if links.matches(agents, finder.ROOT / ".claude/agents"):
                 agents.rmdir()

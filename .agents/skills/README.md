@@ -37,23 +37,32 @@ JNPM、Alfred 和 ADP 共用一份 Windows 用户加密配置。换机时参见 
 
 四队按任务调用这些 Skill。架构师查内部资料、崩溃工程师查 Slardar、版本工程师查 MR 时使用 `bytedcli`。性能工程师发布飞书报告、版本工程师向群里发送评审邀请时使用 `lark-cli`。只查 MR 无需飞书授权，只发已有链接无需查询 Codebase。
 
+<a id="cli-setup"></a>
+
 ### 安装和检查（PowerShell）
 
-使用 npm 安装前先准备 Node.js。安装 `bytedcli` 需要能访问字节内部 npm 源。以下两组命令可独立执行。
+Windows 用户优先在仓库根目录运行 `.\setup.bat` 预览，再运行 `.\setup.bat --apply` 和 `.\setup.bat --check`。预览只查看两个命令的路径。安装时优先复用已有 CLI 和登录，只在缺少命令时调用 npm。请先准备 Node.js、npm 和字节内网。仅需角色和双库入口时在安装、检查命令末尾加 `--skip-cli`。直接使用 `scripts/install_links.py` 或 `--check-bot` 不会触发 CLI 安装和登录。
+
+安装时按终端提示确认 ByteCloud CN 登录、飞书应用配置和用户文档只读授权。飞书已有应用时跳过配置，已有有效用户权限时跳过登录。检查失败时依照提示处理后重跑 `--apply`。通过检查表示 CLI 身份和权限范围符合要求，具体 Slardar 应用与飞书文档的访问权限仍由相应平台控制。
+
+手动排查时可分开执行以下命令。仅在工具缺失时安装，只有确认未登录或权限不足时才发起授权。
 
 ```powershell
 # 字节内部平台
-npm install -g @bytedance-dev/bytedcli --registry=https://bnpm.byted.org
+npm install -g @bytedance-dev/bytedcli --registry=https://bnpm.byted.org --ignore-scripts
 bytedcli --no-auto-upgrade --version
-bytedcli --no-auto-upgrade auth status
+bytedcli --no-auto-upgrade --site cn auth status
+bytedcli --no-auto-upgrade --site cn auth login
 
 # 飞书
-npm install -g @larksuite/cli
+npm install -g @larksuite/cli --registry=https://registry.npmjs.org
 lark-cli --version
 lark-cli auth status --json --verify
+lark-cli config init --new --brand feishu  # 仅当没有应用配置时
+lark-cli auth login --scope docx:document:readonly
 ```
 
-命令找不到时，用 `Get-Command bytedcli,lark-cli` 检查当前终端的 PATH。字节登录参见 [bytedance-auth](bytedance-auth/SKILL.md)。首次配置飞书应用使用 `lark-cli config init`，再按 [lark-shared](lark-shared/SKILL.md) 授予所需业务权限。用户登录不会授予机器人权限。凭据保留在本机。
+命令找不到时，用 `Get-Command bytedcli,lark-cli` 核对路径，确认 `npm prefix -g` 输出目录已加入 PATH，再重开终端和 Orca。登录问题参见 [bytedance-auth](bytedance-auth/SKILL.md) 和 [lark-shared](lark-shared/SKILL.md)。凭据由各 CLI 在本机管理。安装脚本不申请文档写入或消息发送权限，也不撤销之前授予的权限。
 
 **维护目录联接**
 

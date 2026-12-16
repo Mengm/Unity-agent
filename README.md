@@ -10,14 +10,18 @@
 
 ## Windows 安装 Claude Code Custom Agents
 
-在其他工作区或 Orca 中使用这些角色时，在本仓库根目录运行 [setup.bat](setup.bat)。需要 Python 3.11+ 和 PyYAML。
+在运行 Claude Code 或 Orca 的同一 Windows 账号下，从本仓库根目录运行 [setup.bat](setup.bat)。角色安装需要 Python 3.11+ 和 PyYAML。首次安装两个 CLI 还需 Node.js、npm 和字节内网。
 
 ```powershell
 .\setup.bat             # 只预览，等同于 --dry-run
-.\setup.bat --apply     # 安装 8 个角色，并为已配置的本机 Orca Bot 安装双库查找入口
-.\setup.bat --check     # 检查本地角色、联接和已配置的 Bot 入口
+.\setup.bat --apply     # 安装角色、已有 Bot 的双库入口和缺失的 CLI，按需登录
+.\setup.bat --check     # 检查本地配置、ByteCloud CN 登录和飞书用户文档读取权限
 .\setup.bat --check-bot # 单独核实在线 Bot、工作区、Claude 联接和双库检索
 ```
+
+首次 `--apply` 会用 npm 全局安装 PATH 中缺少的 `bytedcli` 和 `lark-cli`。按终端提示在浏览器确认 ByteCloud 登录。飞书首次使用需先配置应用，再以用户身份授权文档只读权限。已有登录会复用，取消或超时后可重新执行。详见[两个 CLI 的安装和检查](.agents/skills/README.md#cli-setup)。
+
+仅做本地开发时，使用 `.\setup.bat --apply --skip-cli` 和 `.\setup.bat --check --skip-cli` 跳过这两个 CLI。默认预览不联网登录，`--check` 会联网验证飞书身份，不发起授权。
 
 安装器将 `~/.claude/agents` 联接到本仓库的 [Claude Code 角色目录](.claude/agents/)，包括七个共享角色和一个[独立只读评审](.agents/agents/claude/unity_reviewer.md)。设置了 `CLAUDE_CONFIG_DIR` 时使用该配置目录。已有实体角色目录或其他联接时停止，不覆盖。
 

@@ -132,12 +132,12 @@ class Junctions(unittest.TestCase):
 
         try:
             setup()
-            setup('--check', expected=1)
+            setup('--check', '--skip-cli', expected=1)
             setup('--apply', '--adopt', expected=2)
             self.assertFalse(os.path.lexists(agents))
-            setup('--apply')
-            setup('--check')
-            setup('--apply')
+            setup('--apply', '--skip-cli')
+            setup('--check', '--skip-cli')
+            setup('--apply', '--skip-cli')
             self.assertTrue(links.matches(agents, source))
             self.assertEqual({p.stem for p in agents.glob('*.md')}, gen.ROLES | {'unity_reviewer'})
             self.assertEqual(personal.read_text(), 'keep')
