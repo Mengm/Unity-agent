@@ -39,18 +39,21 @@ class Clients(unittest.TestCase):
                     self.assertIn(".agents/skills/<技能名>/", body)
 
     @patch.dict(os.environ, CODEX_HOME="", CLAUDE_CONFIG_DIR="")
-    def test_claude_reviewer_is_read_only_and_client_specific(self):
+    def test_claude_read_only_roles_are_client_specific(self):
         roles = gen.read_roles()
         with tempfile.TemporaryDirectory() as tmp, patch.object(Path, "home", return_value=Path(tmp)):
             outputs = dict(gen.outputs(roles, True))
-        reviewer = gen.ROOT / ".claude/agents/unity_reviewer.md"
-        matches = {p for p in outputs if p.stem == "unity_reviewer"}
-        self.assertEqual(matches, {reviewer, Path(tmp) / ".claude/agents/unity_reviewer.md"})
-        self.assertEqual(reviewer.read_text(encoding="utf-8"), outputs[reviewer])
-        meta, _ = gen.document(reviewer)
-        self.assertEqual(meta["tools"], ["Read", "Grep", "Glob"])
-        self.assertNotIn("permissionMode", meta)
-        self.assertIn(gen.MARKER + "claude/unity_reviewer.md", outputs[reviewer])
+        for name in ('unity_reviewer', 'unity_goal_setter'):
+            with self.subTest(role=name):
+                relative = Path('.claude/agents') / f'{name}.md'
+                role = gen.ROOT / relative
+                self.assertEqual({p for p in outputs if p.stem == name}, {role, Path(tmp) / relative})
+                self.assertEqual(role.read_text(encoding='utf-8'), outputs[role])
+                self.assertEqual(outputs[role], outputs[Path(tmp) / relative])
+                meta, _ = gen.document(role)
+                self.assertEqual(meta['tools'], ['Read', 'Grep', 'Glob'])
+                self.assertNotIn('permissionMode', meta)
+                self.assertIn(gen.MARKER + f'claude/{name}.md', outputs[role])
 
     def test_skill_entrypoints_are_independent(self):
         self.assertEqual(set(links.USER_SKILLS), {"bytedance-auth", "bytedance-codebase", "find-local-skill"})
@@ -156,7 +159,7 @@ class Junctions(unittest.TestCase):
             setup('--check', '--skip-cli')
             setup('--apply', '--skip-cli')
             self.assertTrue(links.matches(agents, source))
-            self.assertEqual({p.stem for p in agents.glob('*.md')}, gen.ROLES | {'unity_reviewer'})
+            self.assertEqual({p.stem for p in agents.glob('*.md')}, gen.ROLES | {'unity_reviewer', 'unity_goal_setter'})
             self.assertEqual(personal.read_text(), 'keep')
             self.assertFalse((self.home / '.codex').exists())
             self.assertFalse((self.home / '.gemini').exists())

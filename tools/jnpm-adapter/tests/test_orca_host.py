@@ -126,7 +126,7 @@ class HostedTests(unittest.TestCase):
         prompt = self.call.goal
         self.assertIn('从第 1 轮', prompt)
         self.assertNotIn('squad', prompt)
-        self.assertTrue(prompt.startswith('/goal JNPM V2.2 [resolve]'))
+        self.assertTrue(prompt.startswith('/goal JNPM V2.3 [resolve]'))
         rules = Path(__file__).resolve().parents[1] / 'protocol/orca-host.md'
         self.assertTrue(rules.is_file())
         self.assertIn(rules.as_posix(), prompt)
@@ -329,7 +329,7 @@ class HostedTests(unittest.TestCase):
 
     def test_goal_inspects_chat_only_on_final_receipt(self):
         result = self.host.start('resolve', self.loop, 80001)
-        self.assertIn('JNPM V2.2 [resolve]', self.call.goal)
+        self.assertIn('JNPM V2.3 [resolve]', self.call.goal)
         self.assertIn('仅向原 handoff 回复一次 done', self.call.goal)
         self.call.entries = [dict(kind='approval', pending=True)]
         self.call.outcomes = ['blocked', 'needs_input', 'needs_approval', 'verified']
@@ -341,7 +341,8 @@ class HostedTests(unittest.TestCase):
         self.assertEqual('done', self.host.status()['status'])
 
     def test_native_goal_is_a_single_queued_chat_command_after_binding(self):
-        for mode in ('demo', 'once', 'plan'):
+        self.rows.append(issue(80003, 3))
+        for mode in ('demo', 'once', 'plan', 'resolve'):
             with self.subTest(mode=mode):
                 self.call.calls.clear()
                 result = self.host.start(mode, self.loop)
@@ -349,7 +350,19 @@ class HostedTests(unittest.TestCase):
                 self.assertIn('NO_REPLY', bootstrap)
                 self.assertNotIn('/goal', bootstrap)
                 self.assertNotIn('jnpm.py', bootstrap)
-                self.assertTrue(self.call.goal.startswith(f'/goal JNPM V2.2 [{mode}]'))
+                self.assertTrue(bootstrap.startswith(f'JNPM V2.3 [{mode}]'))
+                self.assertNotIn('unity_goal_setter', bootstrap)
+                self.assertTrue(self.call.goal.startswith(f'/goal JNPM V2.3 [{mode}]'))
+                self.assertEqual(self.call.goal.count('/goal'), 1)
+                self.assertLessEqual(len(self.call.goal), 4000)
+                for term in ('unity_goal_setter', 'Task Goal v1', 'AC1', '不得代拟', '逐项'):
+                    self.assertIn(term, self.call.goal)
+                if mode == 'demo':
+                    self.assertNotIn('jnpm.py', self.call.goal)
+                    self.assertIn('仅将虚构题面', self.call.goal)
+                else:
+                    self.assertIn('正文', self.call.goal)
+                    self.assertIn('评论', self.call.goal)
                 self.assertIn(result['tag'], self.call.goal)
                 self.assertIn('已发出回执即停止', self.call.goal)
                 self.assertEqual('request-1', self.host.current()['goal_request'])
@@ -390,6 +403,39 @@ class HostedTests(unittest.TestCase):
         self.call.reply('investigated')
         self.assertEqual('done', other.collect(self.loop)['status'])
         self.assertEqual(1, sum(a[:2] == ('agent', 'send') for a in self.call.calls))
+
+    def test_v22_resume_uses_original_goal_then_promotes_to_new_meta_goal(self):
+        # Simulate an already-bound investigation whose send response was lost before upgrade.
+        self.call.lost_goal = True
+        with (patch('orca_host.PROTOCOL', '2.2'),
+              patch('orca_host.handoff', return_value='/goal JNPM V2.2 [once] 原调查'),
+              self.assertRaisesRegex(OSError, 'Goal response lost')):
+            self.host.start('once', self.loop, 80001)
+        self.call.lost_goal = False
+        self.call.calls.clear()
+        other = Host(self.root, self.root, self.call)
+        self.assertEqual('running', other.collect(self.loop, launch=True)['status'])
+        self.assertEqual('/goal JNPM V2.2 [once] 原调查', other.current()['goal'])
+        self.call.reply('investigated')
+        self.assertEqual('done', other.collect(self.loop)['status'])
+        self.assertNotIn(('agent', 'send'), [a[:2] for a in self.call.calls])
+        other.start('resolve', self.loop, 80001, from_investigation=1)
+        self.assertTrue(self.call.goal.startswith('/goal JNPM V2.3 [resolve]'))
+        self.assertIn('unity_goal_setter', self.call.goal)
+        self.assertEqual(1, sum(a[:2] == ('agent', 'send') for a in self.call.calls))
+
+    def test_unsupported_versions_stay_occupied_even_with_a_goal_and_receipt(self):
+        self.host.start('demo')
+        self.call.reply('verified')
+        self.call.calls.clear()
+        for version in (None, '2.1', '9.9'):
+            run = self.host.current()
+            run['protocol'] = version
+            self.host.save(run)
+            with self.assertRaisesRegex(ValueError, 'unsupported handoff'):
+                self.host.collect(launch=True)
+            self.assertTrue(self.host.status()['occupied'])
+        self.assertFalse(any(a[0] in ('agent', 'terminal') for a in self.call.calls))
 
     def test_incompatible_run_never_releases_or_restarts(self):
         self.host.start('demo')

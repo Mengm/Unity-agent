@@ -72,7 +72,7 @@ lark-cli auth login --scope docx:document:readonly
 
 ## 四端安装与升级
 
-**Claude Code 和 Orca** 在 Windows 仓库根目录先运行 `.\setup.bat` 预览，确认后执行 `.\setup.bat --apply` 和 `.\setup.bat --check`。该流程和以下四端流程都会为已配置的本机 Claude Bot 生成 [find-local-skill 双库入口](../../tools/orca/templates/claudecode/skills/find-local-skill/SETUP.md)，单独计数，不增加用户级联接。用 `.\setup.bat --check-bot` 核对在线 Bot 和检索结果。仅安装 8 个 Claude 角色时使用 `scripts/install_links.py --claude-agents` 配合 `--dry-run`、`--install` 和 `--check`。详见[安装入口](../../README.md)。
+**Claude Code 和 Orca** 在 Windows 仓库根目录先运行 `.\setup.bat` 预览，确认后执行 `.\setup.bat --apply` 和 `.\setup.bat --check`。该流程和以下四端流程都会为已配置的本机 Claude Bot 生成 [find-local-skill 双库入口](../../tools/orca/templates/claudecode/skills/find-local-skill/SETUP.md)，单独计数，不增加用户级联接。用 `.\setup.bat --check-bot` 核对在线 Bot 和检索结果。仅安装 Claude 专用及共享角色时使用 `scripts/install_links.py --claude-agents` 配合 `--dry-run`、`--install` 和 `--check`。详见[安装入口](../../README.md)。
 
 四端向三个用户级技能目录联接 `bytedance-auth`、`bytedance-codebase` 和 [find-local-skill](find-local-skill/SKILL.md)。Codex 和 Gemini CLI 共用一处，Claude Code 和 Antigravity 各一处。查找入口从仓库按问题定位专业技能，跨项目使用无需安装全部技能。Orca 的同名专用入口另支持 T3 项目库。
 

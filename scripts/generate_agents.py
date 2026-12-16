@@ -133,15 +133,18 @@ def render(meta, body, client, user):
     return result
 
 
-def claude_reviewer():
-    source = SOURCES / "claude/unity_reviewer.md"
+CLAUDE_READONLY = ("unity_reviewer", "unity_goal_setter")
+
+
+def claude_readonly(name):
+    source = SOURCES / "claude" / f"{name}.md"
     meta, body = document(source)
     if (set(meta) != {"name", "description", "model", "effort", "tools"}
             or meta["name"] != source.stem or not body
             or not isinstance(meta["model"], str) or not meta["model"].strip()
             or meta["effort"] not in ("low", "medium", "high", "xhigh")
             or meta["tools"] != ["Read", "Grep", "Glob"]):
-        raise ValueError(f"Invalid read-only Claude reviewer: {source}")
+        raise ValueError(f"Invalid read-only Claude role: {source}")
     marker = MARKER + source.relative_to(SOURCES).as_posix()
     header = yaml.safe_dump(meta, allow_unicode=True, sort_keys=False, width=1000)
     return source.name, f"---\n{marker}\n{header}---\n\n{body}\n"
@@ -149,7 +152,7 @@ def claude_reviewer():
 
 def outputs(roles, install_user):
     yield from client_agents.specialists(document)
-    reviewer_name, reviewer = claude_reviewer()
+    readonly_roles = [claude_readonly(name) for name in CLAUDE_READONLY]
     for client, base in (("gemini", ROOT / ".gemini"), ("antigravity", ROOT / "antigravity")):
         for name, (meta, body) in roles.items():
             yield base / "agents" / (name + ".md"), render(meta, body, client, False)
@@ -167,7 +170,8 @@ def outputs(roles, install_user):
             for name, (meta, body) in roles.items():
                 yield directory / "agents" / (name + suffix), render(meta, body, client, user)
             if client == "claude":
-                yield directory / "agents" / reviewer_name, reviewer
+                for filename, text in readonly_roles:
+                    yield directory / "agents" / filename, text
 
 
 def write_file(path, content):
@@ -226,7 +230,7 @@ def main():
                 else:
                     write_file(path, old)
         raise
-    print(f"Verified {len(roles)} shared roles, 2 Antigravity specialists and 1 Claude reviewer. Updated {len(changes)} files.")
+    print(f"Verified {len(roles)} shared roles, 2 Antigravity specialists and {len(CLAUDE_READONLY)} read-only Claude roles. Updated {len(changes)} files.")
     return 0
 
 

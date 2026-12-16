@@ -1,12 +1,15 @@
 # JNPM Goal 接入与验收
 
-调查、方案和实施都由一个本机 Claude Bot 在各自的 Orca Chat 中执行。派单、恢复与收件命令见 [JNPM Adapter](../tools/jnpm-adapter/README.md)。审批和结束条件以 [V2.2 宿主协议](../tools/jnpm-adapter/protocol/orca-host.md)为准。
+调查、方案和实施都由一个本机 Claude Bot 在各自的 Orca Chat 中执行。派单、恢复与收件命令见 [JNPM Adapter](../tools/jnpm-adapter/README.md)。审批和结束条件以[宿主协议](../tools/jnpm-adapter/protocol/orca-host.md)为准。新单采用 [V2.3 B+](design/jnpm-goal-b-plus.md)，已有 V2.2 原生目标不变。
 
 ## 已验证
 
 - 独立 Orca Claude Chat 已验证原生目标直接发送、排队发送和自动续轮。发送代码使用临时库核实了同一请求的完成状态，详见[验证记录](design/skill-first.md#orca-原生-goal-接入)。
 - 离线回归覆盖模拟队列、并发占用、目标响应丢失、超时恢复、调查转修复与结束通知。旧测试单已从本机派单记录中撤下，未更改线上工单。
-- 专用 Bot 仍需用虚构题验证真人问答、原始回执与目标回合结束顺序。未执行真实 Unity 修复回归。
+
+## B+ 待实测
+
+专用 Bot 仍需用虚构题核对一次原生目标、`unity_goal_setter` 真实调用、主会话展示和逐项核验 AC、独立核算与复核、真人问答及最终回执和回合结束顺序。角色不可用时应阻塞，不能自行代拟。既有原生续轮记录不代表 B+ 行为已通过。未执行真实 Unity 修复回归。
 
 ## 工程验收
 

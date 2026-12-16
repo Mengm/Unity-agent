@@ -19,13 +19,15 @@
 
 仅做本地开发时，使用 `.\setup.bat --apply --skip-cli` 和 `.\setup.bat --check --skip-cli` 跳过这两个 CLI。默认预览不联网登录，`--check` 会联网验证飞书身份，不发起授权。
 
-安装器将 `~/.claude/agents` 联接到本仓库的 [Claude Code 角色目录](.claude/agents/)，包括七个共享角色和一个[独立只读评审](.agents/agents/claude/unity_reviewer.md)。设置了 `CLAUDE_CONFIG_DIR` 时使用该配置目录。已有实体角色目录或其他联接时停止，不覆盖。
+安装器将 `~/.claude/agents` 联接到本仓库的 [Claude Code 角色目录](.claude/agents/)，包括七个共享角色和两个只读角色：[独立评审](.agents/agents/claude/unity_reviewer.md)、[目标制定员](.agents/agents/claude/unity_goal_setter.md)。设置了 `CLAUDE_CONFIG_DIR` 时使用该配置目录。已有实体角色目录或其他联接时停止，不覆盖。
 
 默认查找本机 Claude Bot“Unity工程协调官”。自定义名称请先设置 `$env:JNPM_ORCA_BOT = '实际名称'`。没有默认 Bot 且未指定名称时跳过 Bot 安装。匹配后为该 Bot 生成 [find-local-skill 双库入口](tools/orca/templates/claudecode/skills/find-local-skill/SETUP.md)，升级前自动备份旧版。安装器不创建 Bot 或注册全局技能。仅需角色时使用 `py -3 -B -X utf8 scripts/install_links.py --claude-agents --install`。
 
 安装后新开 Claude Code 会话，用 `/agents` 核对 `unity_*` 角色。仓库更新后无需复制文件；移动仓库后需重新核对联接。需要其他客户端或共享技能时，参见[四端安装与检查](.agents/skills/README.md#four-clients)。
 
-## JNPM V2.2 · 单 Orca Claude Bot（试点）
+## JNPM V2.3 · 单 Orca Claude Bot（试点）
+
+[方案 B+](docs/design/jnpm-goal-b-plus.md)：新单只投递一次原生 `/goal`。协调官先核单，由 `unity_goal_setter` 从材料中拟定专属目标和验收条件，再在原 Chat 采用并逐项交付。已有 V2.2 原生目标原样续接。
 
 调查可直接使用原件，按证据选择工具。引擎自测和独立复测可使用 [unity-engine-test](.agents/skills/unity-engine-test/SKILL.md)。[本地会话统计](docs/skill-usage.md)用于核实实际调用与重复读取，独立于工单收件协议。
 

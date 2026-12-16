@@ -47,8 +47,7 @@ def claude_agents(home):
     source = ROOT / ".claude/agents"
     expected = {name + ".md": gen.render(meta, body, "claude", False)
                 for name, (meta, body) in gen.read_roles().items()}
-    reviewer, text = gen.claude_reviewer()
-    expected[reviewer] = text
+    expected.update(gen.claude_readonly(name) for name in gen.CLAUDE_READONLY)
     if not source.is_dir() or source.resolve() != source:
         raise ValueError(f"Missing or redirected Claude agents: {source}")
     extra = {entry.name for entry in source.iterdir()} - expected.keys()
