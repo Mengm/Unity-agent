@@ -11,7 +11,7 @@ $d = 'tools/jnpm-adapter/dispatcher.py'
 python -B -X utf8 $d bot check                 # 只核对本机 Bot 和已有工作区
 python -B -X utf8 $d bot demo                  # 虚构题，不读取真实工单，不写工程
 python -B -X utf8 $d bot status                # 上次本地记录，occupied 表示仍占用
-python -B -X utf8 $d bot wait                  # 进程意外退出后，仅接续原单收件，绝不重发
+python -B -X utf8 $d bot wait                  # 进程意外退出后，仅续接原单，不重复发送已有目标
 python -B -X utf8 $d bot collect               # 兼容入口：仅对账一次；不要和运行中的收件进程并用
 ```
 
@@ -36,14 +36,18 @@ python -B -X utf8 $d bot resolve --issue <ID> --bugfix-from-investigation <已�
 
 直接向当前 Agent 提供目标。单个工单的调查不要求分角色、固定调查顺序或中间评审。涉及审批、独立验证与专门演练的约定仍按原协议。四端安装与 Bot 检索入口不会替换已有的 Bot 身份，旧身份中若有强制派工指令，升级时对照[当前模板](../../bots/claude/unity_coordinator.md)保留自定义设置。
 
-本适配器发送普通 handoff。CLI 支持原生目标不等于 Bot 已激活目标。原生目标只在客户端显式使用，回执、审批及占用仍由本协议约束。旧交接路径保留只读兼容说明。调查转修复传递来源轮次，旧 Chat 中结算后新增的材料需要通过获准的原件或摘要提供，不能将旧结论视为批准。
+新单默认采用 Claude Code 原生 Goal，无需额外参数。`demo`、`once`、`plan`、`resolve` 和批量调查都先用 handoff 建立独立 Chat 和回执地址。核验 Bot、原消息与 Chat 后，派单器使用 `orca agent send` 将完整的 `/goal` 作为独立输入排入同一 Chat。不会在普通邮件里嵌入命令，也不会启动另一个 CLI。审批与验收仍由原协议约束。
+
+`accepted` 仅表示输入已接收。发送前持久化检查点，接受后记录请求 ID。发送结果不明时，只在原 Chat 最近 100 条记录中核对唯一且完全相同的用户输入。无法确认就保留占用并报错，不重复发送，也不切换为普通任务。`bot wait` 能续接已建 Chat 且尚未尝试发送目标的任务。`bot collect` 不启动目标。已在途的普通交接不补发目标。
+
+旧交接路径保留只读兼容说明。调查转修复传递来源轮次，旧 Chat 中结算后新增的材料需要通过获准的原件或摘要提供，不能将旧结论视为批准。
 
 ### 派发与恢复
 
 - Python 对外只区分待派 `pending`、在途 `running`、已结算 `done`。无记录时 `bot status` 返回 `idle`。占用和派发、回收中的内部检查点用于故障恢复。方案、权限、等待材料和后台任务留在原 Chat。
 - 默认在当前进程用 `--peek --wait` 等待结束，不设 1800 秒上限。可用 `--timeout 秒数` 限制每单等待，超时退出 3，原任务和占用保留。重启后用 `bot wait` 接回原单，`bot collect` 只核对一次。等待进程中断后不自动补派整批。不要同时启动多个收件器。
 - `run`、`serve` 在上一单有效结算后派发下一单，分别按冻结清单、实时队首取单，达到限额退出。单张工单明确取消或未解决并结束也算结算。若要停止整批，须停止调度进程。暂停、等待或超时都不会派下一单。
-- V2.2 在所有任务结束后先在 Chat 展示中文报告，再向原 handoff 回复一次带标记的 `{"status":"done","result":"verified","summary":"脱敏结果"}`。完整报告和审批证据留在 Chat。收件器只核实绑定、结束通知和专用终端，回收后归档摘要并释放工作区。单次 Turn 结束、长时间空闲或等待用户都不结算。
+- V2.2 在所有任务结束后先在 Chat 展示中文报告，再向原 handoff 回复一次带标记的 `{"status":"done","result":"verified","summary":"脱敏结果"}`。完整报告和审批证据留在 Chat。收件器核实绑定、结束通知和专用终端。新单还须确认原会话已结束当前回合，有请求 ID 时用 `agent wait` 核对同一 Chat 和请求的独立成功回合。专用终端回收后才归档摘要并释放工作区。单次 Turn 结束、长时间空闲或等待用户都不结算。
 - 旧交接继续使用 [V2.1 协议](protocol/orca-host-v2.1.md)。历史中间消息不触发状态切换，旧终态仍需核对原 Chat 的匹配正文。缺失时只补正文，不重发回执。升级期间保留旧库及 Chat，已投递任务不切换协议。
 
 **等待审批、待补材料、状态不明、回执不全或终端未回收都占住唯一槽位**。不要在旧系统、其他账号或其他机器并行启动同一工程。实际 JNPM 任务使用 `~/.unity-agent/jnpm-loop/` 下的账号库；另在同一目录的 `orca-host.sqlite` 存本机单通道、Bot ID、原消息及 Chat ID 和脱敏回执。已绑定会话的历史任务不重新派发，也不能由新 Chat 接管。`--worktree path:...` 只是 Orca 选择已有工作区的 CLI 语法，不创建、切换或删除任何 Git 工作树。

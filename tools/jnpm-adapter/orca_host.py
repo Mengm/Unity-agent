@@ -30,6 +30,9 @@ class LocalCLI:
         result = subprocess.run([self.exe, *args, "--environment", "local", "--json"],
                                 capture_output=True, encoding="utf-8", timeout=40)
         response = json.loads(result.stdout)
+        if (args[:2] == ('agent', 'wait') and result.returncode == 2
+                and (response.get('result') or {}).get('status') == 'timed_out'):
+            return response['result']
         if result.returncode or response.get("ok") is not True:
             raise RuntimeError(f"Orca {args[:2]} request={response.get('id')} "
                                f"{response.get('error', {}).get('message', 'failed')}")
@@ -63,6 +66,14 @@ def identify(call, name, root):
     return bot['id']
 
 
+def bootstrap(root, mode, marker):
+    # Orca wraps handoff mail. Only a standalone chat input is a slash command.
+    return (f'JNPM V{PROTOCOL} [{mode}] {marker}。此交接只建立独立 Chat 和回执通道。'
+            f'唯一工作区 {root.as_posix()}，协议 {RULES.as_posix()}。'
+            '当前不执行任务，不调用工具，不回执，只输出 NO_REPLY 并结束本轮。'
+            '任务和授权范围由本 Chat 随后的同标记原生目标指定。')
+
+
 def handoff(root, job, mode, marker):
     if mode == 'demo':
         goal = ('隔离演练 DEMO。仅用虚构题面：分页每页10项，20项按整除加一算成3页。'
@@ -87,9 +98,11 @@ def handoff(root, job, mode, marker):
     if job and job.get('from_investigation'):
         goal += (f' 从第 {job["from_investigation"]} 轮已完成的只读调查转入修复测试。'
                  '复用可核验的原件，核对事故版本和当前基线。原调查不构成实施批准。')
-    return (f'JNPM V{PROTOCOL} [{mode}] {goal} 唯一工作区 {root.as_posix()}，禁止新检出或切换分支。'
+    return (f'/goal JNPM V{PROTOCOL} [{mode}] {goal} 唯一工作区 {root.as_posix()}，禁止新检出或切换分支。'
             f'遵守 {RULES.as_posix()}。本单的调查、审批和验收限本 Chat。'
-            f'所有工作结束并展示中文报告后，仅向原 handoff 回复一次 done，前缀为 {marker}。')
+            f'所有工作结束并展示中文报告后，仅向原 handoff 回复一次 done，前缀为 {marker}。'
+            '目标在按协议交付或明确终止并发出该回执后完成。等待真人批准时停在原生问答。'
+            '已发出回执即停止，禁止重发或继续操作工程。')
 
 
 def bind_handoff(rows, run):
@@ -274,7 +287,8 @@ class Host:
                     job = self._promote(db, loop, bot, issue, from_investigation, snapshot['revision'])
             tag = 'JNPM-' + (str(job['issue']) if job else 'DEMO') + '-' + uuid.uuid4().hex
             run = dict(tag=tag, mode=mode, job=job, workspace=str(self.root), bot=bot, name=self.name,
-                       protocol=PROTOCOL, prompt=handoff(self.root, job, mode, tag), chat=None, message=None,
+                       protocol=PROTOCOL, prompt=bootstrap(self.root, mode, tag), goal=handoff(self.root, job, mode, tag),
+                       chat=None, message=None,
                        revision=0, status='reserved')
             if job:
                 if not db.execute("""UPDATE q.jobs SET state='dispatching',chat=? WHERE key=?
@@ -288,9 +302,29 @@ class Host:
         self.save(run)
         self.call('orchestration', 'send', '--from', run['sender'], '--to', 'bot:' + bot,
                   '--chat', 'new', '--type', 'handoff', '--subject', tag, '--body', run['prompt'])
-        return self.collect(loop, expected_tag=tag)
+        return self.collect(loop, expected_tag=tag, launch=True)
 
-    def collect(self, loop=None, *, expected_tag=None):
+    def _session(self, run, limit):
+        session = self.call('agent', 'read', PREFIX + run['chat'], '--limit', str(limit))
+        if (session.get('orcaSessionId'), session.get('kind'), session.get('agent')) != (
+                run['chat'], 'chat', 'claude'):
+            raise ValueError('wrong agent session')
+        return session
+
+    def _launch_goal(self, run, loop):
+        # Persist the uncertain-send boundary before the only external mutation.
+        run['status'] = 'sending_goal'
+        self.save(run, bind_loop=loop if run['job'] else None)
+        result = self.call('agent', 'send', PREFIX + run['chat'], run['goal'])
+        receipt = result.get('receipt') or {}
+        if (result.get('status') != 'accepted' or receipt.get('kind') != 'chat'
+                or receipt.get('orcaSessionId') != run['chat'] or not receipt.get('requestId')
+                or receipt.get('delivery') not in ('admitted_submitted', 'admitted_queued')):
+            raise ValueError('unconfirmed Goal delivery; reconcile original Chat, never resend')
+        run.update(goal_request=receipt['requestId'], status='running')
+        self.save(run)
+
+    def collect(self, loop=None, *, expected_tag=None, launch=False):
         run = self.current()
         if expected_tag and (not run or run['tag'] != expected_tag):
             raise ValueError('another collector changed the lane')
@@ -322,11 +356,43 @@ class Host:
 
             previous = len(run.get('progress', []))
             final = inspect()
+            # V2.1 and already-dispatched V2.2 mail have no Goal field.
+            native = run.get('protocol') == PROTOCOL and 'goal' in run
+            if native and first:
+                if final:
+                    raise ValueError('completion before Goal dispatch')
+                if not launch:
+                    raise ValueError('Goal not yet dispatched; use bot wait to continue the bound handoff')
+                self._launch_goal(run, loop)
+                return view(run)
+            if native and run['status'] == 'sending_goal':
+                # Lost response or crash. A matching user input proves delivery, never completion.
+                session = self._session(run, 100)
+                matches = [e for e in session.get('entries', []) if e.get('kind') == 'message'
+                           and e.get('role') == 'user' and e.get('text') == run['goal']]
+                if len(matches) != 1:
+                    raise ValueError('Goal delivery uncertain; reconcile original Chat, never resend')
+                run.update(status='running', goal_reconciled=True)
+                self.save(run)
             run['status'] = 'running'
             if first or len(run.get('progress', [])) != previous:
                 self.save(run, bind_loop=loop if first and job else None)
             if not final:
                 return view(run)
+            if native:
+                # done can arrive while the session's Goal Stop hook is still evaluating.
+                if self._session(run, 1).get('state') != 'done':
+                    return view(run)
+                if 'goal_request' in run:
+                    turn = self.call('agent', 'wait', run['goal_request'], '--timeout', '1')
+                    if (turn.get('requestId'), turn.get('orcaSessionId')) != (run['goal_request'], run['chat']):
+                        raise ValueError('wrong Goal turn or Chat')
+                    if turn.get('status') == 'timed_out':
+                        return view(run)
+                    if (turn.get('status'), turn.get('turn'), turn.get('outcome')) != ('done', 'own', 'success'):
+                        raise ValueError('unverified Goal turn; keep workspace occupied')
+                elif not run.get('goal_reconciled'):
+                    raise ValueError('missing Goal delivery')
             if 'protocol' not in run:
                 # Old Bots sent the machine receipt BEFORE the human report.
                 session = self.call('agent', 'read', PREFIX + run['chat'], '--limit', '30')
@@ -489,7 +555,7 @@ def main(argv):
         return serial(host, loop, args.limit, args.timeout, live=args.action == 'serve',
                       interval=args.interval, notify=notify)
     if recovering:
-        result = host.collect(loop, expected_tag=run['tag'])
+        result = host.collect(loop, expected_tag=run['tag'], launch=args.action == 'wait')
         if args.action == 'collect':
             return result
     else:

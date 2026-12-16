@@ -2,7 +2,7 @@
 
 直接在工作区描述目标、证据和授权范围。Agent 可以独立完成任务，按需查找[专业技能](.agents/skills/README.md)或使用[可选角色](.agents/agents/)。例如“只读分析这份 Windows Player 转储，核对实际加载版本，给出因果依据与未确认项”。不需要先选队或执行专用命令。
 
-支持原生目标的客户端可以显式使用 `/goal`。普通对话、原生目标和自动工单的权限边界见[设计与迁移说明](docs/design/skill-first.md)。JNPM 自动派单使用一个本机 Orca Claude Code Bot，遵守原单的[宿主协议](tools/jnpm-adapter/protocol/orca-host.md)。
+支持原生目标的客户端可以显式使用 `/goal`。普通对话、原生目标和自动工单的权限边界见[设计与迁移说明](docs/design/skill-first.md)。JNPM 新派单在本机 Orca Claude Code Bot 的独立 Chat 中自动发送原生 `/goal`，遵守原单的[宿主协议](tools/jnpm-adapter/protocol/orca-host.md)。
 
 ## Windows 安装 Claude Code Custom Agents
 
