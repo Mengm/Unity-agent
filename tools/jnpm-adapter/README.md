@@ -38,9 +38,9 @@ python -B -X utf8 $d bot resolve --issue <ID> --bugfix-from-investigation <已�
 
 新单默认采用 Claude Code 原生 Goal，无需额外参数。`demo`、`once`、`plan`、`resolve` 和批量调查都先用 handoff 建立独立 Chat 和回执地址。核验 Bot、原消息与 Chat 后，派单器使用 `orca agent send` 将完整的 `/goal` 作为独立输入排入同一 Chat。不会在普通邮件里嵌入命令，也不会启动另一个 CLI。审批与验收仍由原协议约束。
 
-`accepted` 仅表示输入已接收。发送前持久化检查点，接受后记录请求 ID。发送结果不明时，只在原 Chat 最近 100 条记录中核对唯一且完全相同的用户输入。无法确认就保留占用并报错，不重复发送，也不切换为普通任务。`bot wait` 能续接已建 Chat 且尚未尝试发送目标的任务。`bot collect` 不启动目标。已在途的普通交接不补发目标。
+`accepted` 仅表示输入已接收。发送前持久化检查点，接受后记录请求 ID。发送结果不明时，只在原 Chat 最近 100 条记录中核对唯一且完全相同的用户输入。无法确认就保留占用并报错，不重复发送，也不切换为普通任务。`bot wait` 能续接已建 Chat 且尚未尝试发送目标的任务。`bot collect` 不启动目标。只续接已绑定或可核实来源的 V2.2 Goal。
 
-旧交接路径保留只读兼容说明。调查转修复传递来源轮次，旧 Chat 中结算后新增的材料需要通过获准的原件或摘要提供，不能将旧结论视为批准。
+调查转修复传递来源轮次，旧 Chat 中结算后新增的材料需要通过获准的原件或摘要提供，不能将旧结论视为批准。
 
 ### 派发与恢复
 
@@ -48,7 +48,6 @@ python -B -X utf8 $d bot resolve --issue <ID> --bugfix-from-investigation <已�
 - 默认在当前进程用 `--peek --wait` 等待结束，不设 1800 秒上限。可用 `--timeout 秒数` 限制每单等待，超时退出 3，原任务和占用保留。重启后用 `bot wait` 接回原单，`bot collect` 只核对一次。等待进程中断后不自动补派整批。不要同时启动多个收件器。
 - `run`、`serve` 在上一单有效结算后派发下一单，分别按冻结清单、实时队首取单，达到限额退出。单张工单明确取消或未解决并结束也算结算。若要停止整批，须停止调度进程。暂停、等待或超时都不会派下一单。
 - V2.2 在所有任务结束后先在 Chat 展示中文报告，再向原 handoff 回复一次带标记的 `{"status":"done","result":"verified","summary":"脱敏结果"}`。完整报告和审批证据留在 Chat。收件器核实绑定、结束通知和专用终端。新单还须确认原会话已结束当前回合，有请求 ID 时用 `agent wait` 核对同一 Chat 和请求的独立成功回合。专用终端回收后才归档摘要并释放工作区。单次 Turn 结束、长时间空闲或等待用户都不结算。
-- 旧交接继续使用 [V2.1 协议](protocol/orca-host-v2.1.md)。历史中间消息不触发状态切换，旧终态仍需核对原 Chat 的匹配正文。缺失时只补正文，不重发回执。升级期间保留旧库及 Chat，已投递任务不切换协议。
 
 **等待审批、待补材料、状态不明、回执不全或终端未回收都占住唯一槽位**。不要在旧系统、其他账号或其他机器并行启动同一工程。实际 JNPM 任务使用 `~/.unity-agent/jnpm-loop/` 下的账号库；另在同一目录的 `orca-host.sqlite` 存本机单通道、Bot ID、原消息及 Chat ID 和脱敏回执。已绑定会话的历史任务不重新派发，也不能由新 Chat 接管。`--worktree path:...` 只是 Orca 选择已有工作区的 CLI 语法，不创建、切换或删除任何 Git 工作树。
 
@@ -57,29 +56,6 @@ python -B -X utf8 $d bot resolve --issue <ID> --bugfix-from-investigation <已�
 工作区按 `JNPM_LOOP_WORKSPACE`（绝对路径）、`~/orca/jnpm-adapter/workspace.json`、仓库内 `T3-FullStack` 的顺序选取。派单器和 Bot 统一使用 [共享 JNPM CLI 与字段规则](../../.agents/skills/jnpm-cli/SKILL.md)，启动和核单均不依赖项目的工单技能。独立日志和资源清单直接用 [ADP](../../.agents/skills/adp-issue-analysis/SKILL.md) 按文件名获取。仅预览同一账号库的待派清单可运行 `python -B -X utf8 tools/jnpm-adapter/claude.py scan`，不会启动 Bot。
 
 离线回归：`python -B -X utf8 -m unittest discover -s tools/jnpm-adapter/tests`。测试使用模拟 JNPM 和 Orca，不替代真实 Unity 工程验收。
-
-## V1 兼容入口（不用于新任务）
-
-历史只读批次仍用 `claude.py status/report/resume`，旧外部单单入口改名 `dispatcher.py legacy-once`，原 `--stopped-session` 仅供旧协议人工对账。旧 `fix` 改名 `legacy-fix`，不用于 Orca 工单；不要用它绕过原 Chat 的授权或恢复流程。下列参数仅适用于旧单文件验证器。
-
-`legacy-once` 只读。旧 `legacy-fix` 入口可申请修改，**不要让模型自行批准**。只允许一个仍指派给当前账号的待修复 Bug、一个已跟踪的 UTF-8 源文件、一个干净的 `fix/` 或 `bugfix/` Git 分支。先在正确的工程基线上准备隔离工作区，用 `JNPM_LOOP_WORKSPACE` 指向它。不要在已有改动的检出上试跑。暂不支持 P4、跨仓或多文件写入。
-
-```powershell
-# 参数为示例，须由操作者选择目标和可信的项目回归脚本。
-$params = @('legacy-fix','--issue','<单号>','--repo','jnunity-packages','--file','<仓库相对路径>','--verify','<仓库外绝对路径.py>')
-python -B -X utf8 tools/jnpm-adapter/dispatcher.py @params
-# 阅读方案、实际候选 diff、风险、回退和用例；仅在用户明确批准这一版后执行：
-python -B -X utf8 tools/jnpm-adapter/dispatcher.py @params --approve <64位摘要>
-```
-
-1. 首次调用不改工程、不执行验证器。受限开发角色生成文本替换，Python 计算实际候选；独立 Reviewer 复核因果证据、方案与 diff，最多两轮。证据不足、需要扩范围或评审未通过即停止。`needs_approval`（退出码 3）不是开工许可。摘要绑定工单轮次及摘录、检出与分支、基线、文件、候选、复核和验证脚本。摘要是版本标识，不是身份认证，用户批准由操作者核实。
-2. `--verify` 必须是操作者审过的可信 Python 文件，**禁止使用工单附件、模型输出或未审查脚本**。批准同时允许执行它的构建、运行和测试动作。调度器以目标仓为工作目录运行 `python -I -B -X utf8 <脚本> before` 和 `after`。脚本要实际覆盖原始用例和相邻正常路径，核查加载版本，构建产物放仓外或忽略目录，不修改受控文件。stdout 只输出一个脱敏 JSON 对象，`source_sha256` 为目标文件原始字节 SHA-256，`build` 为实际运行的产物标识，`evidence` 记录用例、触发和实际观察（可附证据位置），`original`、`adjacent` 各为 `PASS` 或 `FAIL`。结果明确时退出 0，包括复现失败用例；环境异常则非零退出。`--timeout` 限制每次进程，不是总预算。
-3. 旧版必须 `FAIL/PASS` 才应用已批准补丁；新版必须 `PASS/PASS`，实际构建不能与旧版相同。随后独立代码评审和测试角色分别核对同一候选及结果；测试角色审查证据，不自行执行命令。只有全部通过才返回 `locally_verified`。这依赖可信验证器，不等于已在生产版本确认修复。没有可信验证入口就不放行。
-4. 状态在 `~/.unity-agent/jnpm-loop/repairs/<任务键>/`，方案摘要对应同名 JSON，执行目录有 `result.json` 及写入前的原始字节 `original.txt`。中断时最后阶段不代表成功。一次批准只执行一次，失败保留候选供人工核查，不自动回滚、重放、提交、推送、建 MR、回写 JNPM 或将只读队列标成已完成。项目验收失败后先核实现场，再基于干净基线重新出方案。旧进程及其子任务状态不明时禁止移除占用锁。
-
-Adapter 使用 Python 3.11+；外部 Claude Code 派单另需 PyYAML 解析本地角色。main.py dry-run 只读查询真实 JNPM，其余 main.py 命令只使用离线模拟队列。
-
-默认使用检出目录内的 `T3-FullStack`。如果 Orca 登记的是其他目录，在 `~/orca/jnpm-adapter/workspace.json` 将 `workspace` 设为其绝对路径，例如 `{"workspace":"F:/T3-FullStack"}`。真实工单查询和新投递的提示使用同一目录，已投递任务继续使用原提示恢复。
 
 ## 真实 JNPM 待投递队列预览
 

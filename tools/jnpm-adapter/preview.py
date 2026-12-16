@@ -20,15 +20,6 @@ def readonly_call(argv, *, workspace=None):
     return _project_call(workspace or workspace_root(), argv)
 
 
-def issue_call(workspace, method, issue, page=1):
-    if method not in ("getIssue", "getIssueComments"):
-        raise ValueError("unsupported JNPM issue read")
-    params = {"issue_id": number(issue)}
-    if method == "getIssueComments":
-        params.update(page=number(page), page_size=20)
-    return _project_call(workspace, ["call", method, "--args-json", json.dumps(params)])["data"]
-
-
 def _project_call(workspace, argv):
     project = (workspace / "Project-T3").resolve(strict=True)
     if not JNPM_CLI.is_file():

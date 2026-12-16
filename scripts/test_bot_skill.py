@@ -16,20 +16,14 @@ import install_links as links
 
 
 class BotProtocol(unittest.TestCase):
-    def test_protocol_selected_by_original_handoff(self):
+    def test_goal_protocol_and_receipt(self):
         root = Path(__file__).resolve().parents[1]
-        refs = root / "tools/jnpm-adapter/protocol"
-        protocol = (refs / "orca-host.md").read_text(encoding="utf-8")
-        for file in ("orca-host.md", "orca-host-v2.1.md"):
-            old = root / ".agents/skills/unity-squad/references" / file
-            link = old.read_text(encoding="utf-8").split("](", 1)[1].split(")", 1)[0]
-            self.assertEqual((old.parent / link).resolve(strict=True), refs / file)
-        self.assertIn("orca-host-v2.1.md", protocol)
+        protocol = (root / "tools/jnpm-adapter/protocol/orca-host.md").read_text(encoding="utf-8")
+        self.assertIn("/goal", protocol)
         self.assertIn("AskUserQuestion", protocol)
         self.assertNotIn("needs_approval", protocol)
         example = protocol.split("<原标记> ", 1)[1].splitlines()[0]
         self.assertEqual({"status", "result", "summary"}, set(json.loads(example)))
-        self.assertIn("needs_approval", (refs / "orca-host-v2.1.md").read_text(encoding="utf-8"))
 
 
 class BotFinder(unittest.TestCase):

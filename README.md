@@ -33,4 +33,4 @@
 2. 按上面的命令预览、安装和检查，在新 Chat 核实 `/find-local-skill` 和自定义角色。再按 [JNPM Adapter](tools/jnpm-adapter/README.md) 运行 `bot demo` 验证原生子代理、真人问答和双通道交付。
 3. 每单独立 Chat，串行使用同一工作区。`bot once` 只调查，`bot plan` 只确认方案，`bot resolve` 才允许在原 Chat 真人批准本版方案后实施。Claude Code 在原 Chat 自主补证、处理审批与返工，报告后只回一次 `done`。Python 等待结束并串行结算，收件中断用 `bot wait` 接回原单，不重新派发。
 
-[进度与交接](docs/jnpm-loop-progress.md)：V2.1 已验证调查、方案复核、人工决策和双通道收件。V2.2 已回放历史回执，新单自主推进和真实 Unity 修复回归仍待验证。
+[进度与验收](docs/jnpm-loop-progress.md)记录原生目标的验证范围和专用 Bot 的待验收项。

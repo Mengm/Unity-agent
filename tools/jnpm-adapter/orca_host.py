@@ -3,7 +3,6 @@ import argparse
 import json
 import os
 from pathlib import Path
-import re
 import shutil
 import subprocess
 import sys
@@ -14,7 +13,6 @@ from adapter import number, transaction
 from claude import Loop, workspace
 from preview import JNPM_CLI, readonly_call
 
-ROOT = Path(__file__).resolve().parents[2]
 RULES = Path(__file__).resolve().parent / 'protocol/orca-host.md'
 PREFIX = 'orca_session_id:'
 BOT = 'Unity工程协调官'
@@ -121,11 +119,9 @@ def bind_handoff(rows, run):
 
 def completion(rows, run):
     """The dedicated mailbox only receives replies. The verified outbound ID is durable."""
-    legacy = 'protocol' not in run
-    if not legacy and run['protocol'] != PROTOCOL:
+    if run.get('protocol') != PROTOCOL:
         raise ValueError('unknown handoff protocol')
     final = None
-    history = []
     for msg in sorted(rows, key=lambda m: m['sequence']):
         if msg.get('thread_id') != run['message'] or msg['sequence'] <= run['sequence']:
             continue
@@ -139,21 +135,13 @@ def completion(rows, run):
         if not isinstance(data, dict):
             raise ValueError('expected a receipt object')
         state = data.get('status')
-        if legacy:
-            history.append(dict(data, message_id=msg['id']))
         if state in ('needs_input', 'needs_approval', 'blocked'):
             if final:
                 raise ValueError('activity after final receipt')
             continue  # Historical messages never change scheduling or authorize work.
-        if legacy:
-            if (state not in RESULTS - {'unresolved'} or data.get('children_complete') is not True
-                    or not re.fullmatch(r'v[1-9]\d*', data.get('version', ''))):
-                raise ValueError('invalid legacy completion')
-            result = state
-        else:
-            if state != 'done' or set(data) != {'status', 'result', 'summary'}:
-                raise ValueError('invalid completion envelope')
-            result = data['result']
+        if state != 'done' or set(data) != {'status', 'result', 'summary'}:
+            raise ValueError('invalid completion envelope')
+        result = data['result']
         expected = {'once': 'investigated', 'plan': 'planned', 'resolve': 'verified', 'demo': 'verified'}
         if result not in {expected[run['mode']], 'rejected', 'cancelled', 'unresolved'}:
             raise ValueError('receipt exceeds or misses goal')
@@ -163,27 +151,7 @@ def completion(rows, run):
         if final and receipt != final:
             raise ValueError('conflicting completion receipts')
         final = receipt
-    if legacy:
-        if history[:len(run['progress'])] != run['progress']:
-            raise ValueError('earlier receipt missing or changed')
-        run['progress'] = history
     return final
-
-
-def legacy_report(session, run):
-    """Accept only a matching assistant message, not tool output, a question or Bot silence."""
-    messages = [entry for entry in session.get('entries', [])
-                if entry.get('kind') == 'message' and entry.get('role') in ('assistant', 'user')]
-    if not messages or messages[-1]['role'] != 'assistant':
-        return None
-    text = messages[-1].get('text', '').strip()
-    final = run['progress'][-1]
-    ticket = f"#{run['job']['issue']}" if run['job'] else 'DEMO'
-    if (not text or 'NO_REPLY' in text or not re.search(re.escape(ticket) + r'(?!\d)', text) or
-            not re.search(r'(?<![a-zA-Z0-9])' + re.escape(final['version']) + r'(?![a-zA-Z0-9])', text) or
-            final['summary'].strip() not in text or not all(label in text for label in ('结论', '证据', '下一步'))):
-        return None
-    return text
 
 
 class Host:
@@ -233,13 +201,8 @@ class Host:
         archived = json.loads(old['data'])
         expected = dict(issue=issue, key=old['key'], generation=generation, reverts=old['reverts'], owner=loop.owner)
         saved = json.loads(old['report'])
-        if 'protocol' in archived:
-            valid = (archived['status'] == 'done' and archived['receipt']['result'] == 'investigated'
-                     and view(archived) == saved)
-        else:
-            # V2.1 archives stored the old public status and the complete assistant report.
-            valid = (archived['status'] == 'investigated' and archived.get('report')
-                     and legacy_view(archived) == saved)
+        valid = (archived.get('protocol') == PROTOCOL and archived['status'] == 'done'
+                 and archived['receipt']['result'] == 'investigated' and view(archived) == saved)
         if (archived['mode'] != 'once' or not valid
                 or archived['bot'] != bot or archived['workspace'] != str(self.root)
                 or archived['job'] != expected or archived['tag'] != old['chat']):
@@ -280,9 +243,6 @@ class Host:
         with transaction(self.path) as db:
             if mode != 'demo':
                 db.execute('ATTACH DATABASE ? AS q', (str(loop.path),))
-                if db.execute("SELECT 1 FROM q.sqlite_master WHERE name='loop_batches'").fetchone() and db.execute(
-                        'SELECT 1 FROM q.loop_batches WHERE finished=0').fetchone():
-                    raise ValueError('old batch owns workspace')
                 if from_investigation is not None:
                     job = self._promote(db, loop, bot, issue, from_investigation, snapshot['revision'])
             tag = 'JNPM-' + (str(job['issue']) if job else 'DEMO') + '-' + uuid.uuid4().hex
@@ -336,6 +296,8 @@ class Host:
         job = run['job']
         if job and (not loop or loop.owner != job['owner'] or loop.root != self.root):
             raise ValueError('JNPM account or workspace changed')
+        if run.get('protocol') != PROTOCOL or not run.get('goal'):
+            raise ValueError('unsupported handoff; expected a V2.2 Goal')
         if not run.get('sender'):
             raise ValueError('terminal creation uncertain; manual reconciliation required')
         if run['status'] != 'closing':
@@ -354,18 +316,15 @@ class Host:
                                  '--limit', '200', '--full')['messages']
                 return completion(rows, run)
 
-            previous = len(run.get('progress', []))
             final = inspect()
-            # V2.1 and already-dispatched V2.2 mail have no Goal field.
-            native = run.get('protocol') == PROTOCOL and 'goal' in run
-            if native and first:
+            if first:
                 if final:
                     raise ValueError('completion before Goal dispatch')
                 if not launch:
                     raise ValueError('Goal not yet dispatched; use bot wait to continue the bound handoff')
                 self._launch_goal(run, loop)
                 return view(run)
-            if native and run['status'] == 'sending_goal':
+            if run['status'] == 'sending_goal':
                 # Lost response or crash. A matching user input proves delivery, never completion.
                 session = self._session(run, 100)
                 matches = [e for e in session.get('entries', []) if e.get('kind') == 'message'
@@ -374,35 +333,21 @@ class Host:
                     raise ValueError('Goal delivery uncertain; reconcile original Chat, never resend')
                 run.update(status='running', goal_reconciled=True)
                 self.save(run)
-            run['status'] = 'running'
-            if first or len(run.get('progress', [])) != previous:
-                self.save(run, bind_loop=loop if first and job else None)
             if not final:
                 return view(run)
-            if native:
-                # done can arrive while the session's Goal Stop hook is still evaluating.
-                if self._session(run, 1).get('state') != 'done':
+            # done can arrive while the session's Goal Stop hook is still evaluating.
+            if self._session(run, 1).get('state') != 'done':
+                return view(run)
+            if 'goal_request' in run:
+                turn = self.call('agent', 'wait', run['goal_request'], '--timeout', '1')
+                if (turn.get('requestId'), turn.get('orcaSessionId')) != (run['goal_request'], run['chat']):
+                    raise ValueError('wrong Goal turn or Chat')
+                if turn.get('status') == 'timed_out':
                     return view(run)
-                if 'goal_request' in run:
-                    turn = self.call('agent', 'wait', run['goal_request'], '--timeout', '1')
-                    if (turn.get('requestId'), turn.get('orcaSessionId')) != (run['goal_request'], run['chat']):
-                        raise ValueError('wrong Goal turn or Chat')
-                    if turn.get('status') == 'timed_out':
-                        return view(run)
-                    if (turn.get('status'), turn.get('turn'), turn.get('outcome')) != ('done', 'own', 'success'):
-                        raise ValueError('unverified Goal turn; keep workspace occupied')
-                elif not run.get('goal_reconciled'):
-                    raise ValueError('missing Goal delivery')
-            if 'protocol' not in run:
-                # Old Bots sent the machine receipt BEFORE the human report.
-                session = self.call('agent', 'read', PREFIX + run['chat'], '--limit', '30')
-                if (session['orcaSessionId'] != run['chat'] or session['agent'] != 'claude'
-                        or session['kind'] != 'chat'):
-                    raise ValueError('wrong agent session')
-                report = legacy_report(session, run)
-                if session.get('state') != 'done' or not report:
-                    return view(run)
-                run['report'] = report
+                if (turn.get('status'), turn.get('turn'), turn.get('outcome')) != ('done', 'own', 'success'):
+                    raise ValueError('unverified Goal turn; keep workspace occupied')
+            elif not run.get('goal_reconciled'):
+                raise ValueError('missing Goal delivery')
             if inspect() != final:
                 raise ValueError('activity during settlement')
             run.update(receipt=final, status='closing')
@@ -415,11 +360,7 @@ class Host:
             self.call('terminal', 'close', '--terminal', run['sender'])
         elif terminals.get('truncated') is not False:
             raise ValueError('cannot confirm reply terminal was closed')
-        if 'protocol' not in run:
-            # Includes interrupted V2.1 settlements already checkpointed as closing.
-            run['status'] = run['progress'][-1]['status']
-        else:
-            run['status'] = 'done'
+        run['status'] = 'done'
         if job:
             loop.scan()
         with transaction(self.path) as db:
@@ -427,7 +368,7 @@ class Host:
                 db.execute('ATTACH DATABASE ? AS q', (str(loop.path),))
                 if not db.execute("""UPDATE q.jobs SET state=CASE WHEN current THEN 'done' ELSE 'withdrawn' END,
                        report=? WHERE key=? AND chat=? AND state IN ('dispatching','running')""",
-                       (json.dumps(view(run) if 'protocol' in run else legacy_view(run)), job['key'], run['tag'])).rowcount:
+                       (json.dumps(view(run)), job['key'], run['tag'])).rowcount:
                     raise ValueError('lost queue ownership')
             if not db.execute('UPDATE handoffs SET active=NULL,data=? WHERE active=1 AND tag=? AND revision=?',
                               (json.dumps(run), run['tag'], run['revision'])).rowcount:
@@ -439,17 +380,8 @@ def view(run, *, active=False):
     receipt = None
     if not active and run['status'] == 'done':
         receipt = run['receipt']
-    elif not active and run['status'] in RESULTS:
-        old = run['progress'][-1]
-        receipt = dict(status='done', result=old['status'], summary=old['summary'], message_id=old['message_id'])
     return dict(status='done' if receipt else 'running', bot=run['name'], chat=run['chat'], tag=run['tag'],
                 issue=run['job']['issue'] if run['job'] else None, receipt=receipt)
-
-
-def legacy_view(run):
-    return dict(status=run['status'], bot=run['name'], chat=run['chat'], tag=run['tag'],
-                issue=run['job']['issue'] if run['job'] else None,
-                receipt=run['progress'][-1] if run['progress'] else None, report=run.get('report'))
 
 
 def await_final(host, loop, result, timeout=None, notify=None):
@@ -467,9 +399,9 @@ def await_final(host, loop, result, timeout=None, notify=None):
             return dict(result, timed_out=True, occupied=True)
         mail = host.call('orchestration', 'check', '--terminal', current['sender'], '--peek', '--wait',
                          '--timeout-ms', str(max(1, int(min(20, remaining) * 1000))))['messages']
-        # Legacy mail stays unread. Back off on repeated notifications.
+        # Peek leaves mail unread. Back off on repeated notifications.
         ids = {m['id'] for m in mail}
-        if not ids and current.get('protocol') == PROTOCOL:
+        if not ids:
             continue  # No new mail. Do not query Chat or Bot state while idle.
         if ids and ids <= seen:
             time.sleep(min(10, remaining))

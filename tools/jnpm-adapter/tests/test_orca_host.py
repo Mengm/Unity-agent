@@ -29,7 +29,6 @@ class LocalOrca:
         self.goal_turn = 'own'
         self.wait_status = 'done'
         self.lost = False
-        self.legacy = False
 
     def __call__(self, *args):
         self.calls.append(args)
@@ -89,16 +88,11 @@ class LocalOrca:
             return {}
         raise AssertionError(args)
 
-    def reply(self, state, version='v1', **extra):
+    def reply(self, state, **extra):
         root = self.mails[0]
-        data = dict(status=state, version=version, summary='已处理', children_complete=True, **extra)
-        if state in RESULTS and not self.legacy:
+        data = dict(status=state, summary='已处理', **extra)
+        if state in RESULTS:
             data = dict(status='done', result=state, summary='已处理')
-        elif state in RESULTS:
-            ticket = root['subject'].split('-')[1]
-            label = 'DEMO' if ticket == 'DEMO' else '#' + ticket
-            self.entries.append(dict(kind='message',role='assistant',
-                                     text=f'JNPM {label} {version}\n结论：已处理\n证据：本地验证\n下一步：无'))
         self.mails.append(dict(id=str(len(self.mails)), sequence=len(self.mails)+1, type='status',
                                from_handle=root['to_handle'], to_handle=root['from_handle'],thread_id='root',
                                body=root['subject']+' '+json.dumps(data, ensure_ascii=False)))
@@ -236,41 +230,6 @@ class HostedTests(unittest.TestCase):
         self.assertEqual('finished', result['status'])
         self.assertEqual(2, len(self.call.chats))
 
-    def start_legacy(self, mode='once'):
-        self.host.start(mode, self.loop, 80001)
-        self.call.legacy = True
-        run = self.host.current()
-        del run['protocol'], run['sequence']
-        run.update(progress=[], status='blocked', prompt='original V2.1 handoff')
-        self.call.mails[0]['body'] = run['prompt']
-        self.host.save(run)
-        with transaction(self.loop.path) as db:
-            db.execute("UPDATE jobs SET state='dispatching' WHERE chat=?", (run['tag'],))
-
-    def test_legacy_no_reply_wrong_version_or_question_never_releases(self):
-        self.start_legacy()
-        self.call.reply('investigated')
-        message = self.call.entries.pop()
-        for invalid in ([],[dict(message,text='NO_REPLY')], [dict(message,role='user')],
-                        [dict(message,text=message['text'].replace('v1','v10'))],
-                        [dict(message,text=message['text'].replace('已处理','未执行'))],
-                        [dict(message,kind='question')], [dict(message,text=message['text'].replace('#80001','#80002'))]):
-            self.call.entries = invalid
-            self.assertEqual('running', self.host.collect(self.loop)['status'])
-            self.assertTrue(self.host.status()['occupied'])
-        self.call.entries = [message]
-        self.assertEqual('done', self.host.collect(self.loop)['status'])
-        with transaction(self.loop.path) as db:
-            saved = db.execute("SELECT report FROM jobs WHERE issue=80001").fetchone()[0]
-            self.assertEqual(message['text'], json.loads(saved)['report'])
-        self.call.legacy = False
-        self.assertFalse(self.host.status()['occupied'])
-        promoted = self.host.start('resolve', self.loop, 80001, from_investigation=1)
-        self.assertEqual('running', promoted['status'])
-        self.call.reply('cancelled')
-        self.host.collect(self.loop)
-        self.assertFalse(self.host.status()['occupied'])
-
     def test_status_prefers_current_owner_over_newer_history(self):
         first = self.host.start('once', self.loop, 80001)
         with transaction(self.host.path) as db:
@@ -368,21 +327,6 @@ class HostedTests(unittest.TestCase):
         self.assertEqual('verified',other.collect()['receipt']['result'])
         self.assertEqual(1,len(self.call.chats))
 
-    def test_replay_873455_pauses_and_approval_only_in_session(self):
-        self.start_legacy('resolve')
-        for state in ('blocked', 'blocked', 'blocked', 'needs_approval'):
-            self.call.reply(state, version='v2' if state == 'needs_approval' else 'v1')
-            result = self.host.collect(self.loop)
-            self.assertEqual('running', result['status'])
-            self.assertIsNone(result['receipt'])
-        self.assertEqual(4, len(self.host.current()['progress']))
-        self.assertTrue(self.host.status()['occupied'])
-        self.assertNotIn(('agent', 'read'), [a[:2] for a in self.call.calls])
-        self.call.reply('verified', version='v2', decision_ref='owner', candidate='c', tests='t', review='r')
-        other = Host(self.root, self.root, self.call)
-        self.assertEqual('verified', other.collect(self.loop)['receipt']['result'])
-        self.assertEqual(1, len(self.call.chats))
-
     def test_goal_inspects_chat_only_on_final_receipt(self):
         result = self.host.start('resolve', self.loop, 80001)
         self.assertIn('JNPM V2.2 [resolve]', self.call.goal)
@@ -447,14 +391,16 @@ class HostedTests(unittest.TestCase):
         self.assertEqual('done', other.collect(self.loop)['status'])
         self.assertEqual(1, sum(a[:2] == ('agent', 'send') for a in self.call.calls))
 
-    def test_inflight_v22_without_goal_never_gets_a_retrofit(self):
+    def test_incompatible_run_never_releases_or_restarts(self):
         self.host.start('demo')
         run = self.host.current()
         del run['goal'], run['goal_request']
         self.host.save(run)
         self.call.calls.clear()
         self.call.reply('verified')
-        self.assertEqual('done', self.host.collect(launch=True)['status'])
+        with self.assertRaisesRegex(ValueError, 'unsupported handoff'):
+            self.host.collect(launch=True)
+        self.assertTrue(self.host.status()['occupied'])
         self.assertFalse(any(a[0] == 'agent' for a in self.call.calls))
 
     def test_empty_wait_only_checks_mailbox_and_never_polls_chat(self):
@@ -488,15 +434,6 @@ class HostedTests(unittest.TestCase):
         self.assertEqual('done', other.collect(self.loop)['status'])
         self.assertEqual(1, len(self.call.chats))
 
-    def test_legacy_archive_missing_evidence_fails_closed(self):
-        self.start_legacy()
-        self.call.reply('blocked')
-        self.host.collect(self.loop)
-        self.call.mails.pop()
-        with self.assertRaisesRegex(ValueError, 'earlier receipt'):
-            self.host.collect(self.loop)
-        self.assertTrue(self.host.status()['occupied'])
-
     def test_wrong_bot_wrong_sender_or_lost_evidence_blocks(self):
         self.host.start('demo')
         self.call.reply('needs_approval',plan='test',agents=['a','b'])
@@ -520,8 +457,8 @@ class HostedTests(unittest.TestCase):
 
     def test_old_terminal_cannot_finish_new_handoff(self):
         self.host.start('resolve', self.loop, 80001)
-        self.call.legacy = True
         self.call.reply('verified')
+        self.call.mails[-1]['body'] = self.host.current()['tag'] + ' {"status":"verified"}'
         with self.assertRaisesRegex(ValueError, 'envelope'):
             self.host.collect(self.loop)
         self.assertTrue(self.host.status()['occupied'])
