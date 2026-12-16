@@ -1,12 +1,8 @@
 # Unity-agent
 
-手动工程任务在 Claude Code 中使用 `/unity-squad`。JNPM 自动派单使用一个本机 Orca Claude Code Bot。两种入口都由主会话按需调用 Claude Code 原生子代理。
+直接在工作区描述目标、证据和授权范围。Agent 可以独立完成任务，按需查找[专业技能](.agents/skills/README.md)或使用[可选角色](.agents/agents/)。例如“只读分析这份 Windows Player 转储，核对实际加载版本，给出因果依据与未确认项”。不需要先选队或执行专用命令。
 
-## Claude Code 小队
-
-在 **Unity-agent 仓库根目录**打开一个新的 Claude Code 会话，输入 `/unity-squad <任务和授权范围>`。例如 `/unity-squad 只读调查一份 GPU Hang 日志，列出证据和缺口，不修改项目`。这是项目级入口，不依赖用户级 Skill 安装或 Orca。
-
-[Unity Squad](.agents/skills/unity-squad/SKILL.md) 按问题选择专家。复杂或高风险修改先独立评审方案，等用户批准后实施。开发自测后，独立评审和必测回归必须对应同一候选。提交、推送、MR、发布和工单回写另行授权。
+支持原生目标的客户端可以显式使用 `/goal`。普通对话、原生目标和自动工单的权限边界见[设计与迁移说明](docs/design/skill-first.md)。JNPM 自动派单使用一个本机 Orca Claude Code Bot，遵守原单的[宿主协议](tools/jnpm-adapter/protocol/orca-host.md)。
 
 ## Windows 安装 Claude Code Custom Agents
 
@@ -31,7 +27,7 @@
 
 ## JNPM V2.2 · 单 Orca Claude Bot（试点）
 
-复杂调查交给主责专家，主会话按[阶段和角色复用证据](.agents/skills/unity-squad-core/references/evidence-reuse.md)。引擎自测和独立复测可使用 [unity-engine-test](.agents/skills/unity-engine-test/SKILL.md)。[本地会话统计](docs/skill-usage.md)用于核实实际调用与重复读取，独立于工单收件协议。
+调查可直接使用原件，按证据选择工具。引擎自测和独立复测可使用 [unity-engine-test](.agents/skills/unity-engine-test/SKILL.md)。[本地会话统计](docs/skill-usage.md)用于核实实际调用与重复读取，独立于工单收件协议。
 
 1. 在 Orca 登记现有 [T3-FullStack 工作区](T3-FullStack/AGENTS.md)，在本机创建一个 Claude Code Bot，身份使用 [Unity工程协调官](bots/claude/unity_coordinator.md)。若名称不同，设置 `JNPM_ORCA_BOT`。
 2. 按上面的命令预览、安装和检查，在新 Chat 核实 `/find-local-skill` 和自定义角色。再按 [JNPM Adapter](tools/jnpm-adapter/README.md) 运行 `bot demo` 验证原生子代理、真人问答和双通道交付。

@@ -82,7 +82,20 @@ def read_frontmatter(path: Path) -> dict:
         lines = []
         for line in stream:
             if line.rstrip("\r\n") == "---":
-                return yaml.safe_load("".join(lines)) or {}
+                try:
+                    return yaml.safe_load("".join(lines)) or {}
+                except yaml.scanner.ScannerError as error:
+                    # Some project descriptions contain literal "file: " etc.
+                    # Repair only a single plain description, never policy fields.
+                    mark = error.problem_mark
+                    if not mark or mark.line >= len(lines):
+                        raise
+                    line = lines[mark.line]
+                    match = re.fullmatch(r"description:[ \t]+([\w].*)", line.rstrip("\r\n"))
+                    if not match or line[mark.column:mark.column + 2] != ": ":
+                        raise
+                    lines[mark.line] = "description: " + json.dumps(match[1]) + "\n"
+                    return yaml.safe_load("".join(lines)) or {}
             lines.append(line)
     return {}
 

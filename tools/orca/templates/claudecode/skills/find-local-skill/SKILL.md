@@ -7,7 +7,7 @@ description: Find a local Unity-agent or T3 skill by name or Chinese/English key
 
 For installation, validation or rollback only, see [Setup](SETUP.md). Skip it during normal lookups.
 
-Keep explicit handoff routes (e.g. `unity-squad` → `unity-crash-squad`). For JNPM single-Bot handoffs use the designated shared CLI and its field guide. Check the shared investigation guide for evidence gaps. Use ADP for standalone files and Alfred for build records. Load platform download skills only for actual packages and packaging diagnostics only for deeper build analysis. Search for unknown capabilities before reporting a gap. Do not register entire libraries.
+Choose skills by the actual problem and evidence. A new question can justify checking the same artifact again. For JNPM handoffs use the designated shared CLI for issue fields and comments. Do not register entire libraries.
 
 Use the existing Unity-agent finder below. Replace **only** the final arguments with `--keywords` and 1–4 distinctive words, or `--name 'exact-name'` only when the user explicitly requested that skill. Quote each argument for Bash, never interpolate ticket text into code. Use `t3` for T3 tasks (Unity-agent shared first, then project-only skills); use `shared` instead for other Unity tasks. Do not search beyond the authorized scope.
 

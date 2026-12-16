@@ -12,6 +12,12 @@ allowed-tools: Bash, Read
 
 先复用同一事件已核实的堆栈。脚本读取本地 DMP 文件，不能直接读取压缩包成员。若仅允许内存读取或需要核对寄存器、调用者和内存槽，说明缺口，在授权范围内补查。
 
+## 现场与因果依据
+
+PC 事件可从[Slardar](../bytedance-slardar/SKILL.md)或已授权的工单附件取得原件。移动端按 [GPM](../gpm-crash-analysis/SKILL.md) 支持的平台查询。跨平台标识不能直接套用。核对同一事件的架构、模块、PDB GUID/Age 和故障偏移。符号折叠时用调用者或运行时节点区分同地址回调。
+
+区分首次异常、后续检测和次生退出。生命周期异常可结合[事故版本源码](../unity-source-research/SKILL.md)核对初始化、销毁和仍在执行的调用方。对照异常上下文、线程采集范围及实际被改写的字段。残留地址不能证明对象仍有效，转储未覆盖的内存不能当作零值，栈中残留的参数不能单独证明历史调用链。卡死可参考[线程依赖分析](../unity-hang-analysis/SKILL.md)，GPU 挂起可参考[设备与提交时间线](../unity-gpu-hang-diagnosis/SKILL.md)。
+
 ## Skill 目录结构
 
 ```

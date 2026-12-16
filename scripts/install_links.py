@@ -13,8 +13,9 @@ import install_bot_skill
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILLS = ROOT / ".agents/skills"
-USER_SKILLS = ("bytedance-auth", "bytedance-codebase", "unity-bugfix-squad",
-               "unity-crash-squad", "unity-engine-squad", "unity-performance-squad")
+USER_SKILLS = ("bytedance-auth", "bytedance-codebase", "find-local-skill")
+RETIRED = {"unity-squad", "unity-squad-core", "unity-crash-squad", "unity-performance-squad",
+           "unity-bugfix-squad", "unity-engine-squad"}
 
 
 def linked(path):
@@ -68,17 +69,20 @@ def layout(home):
                          ("antigravity", gemini / "config")):
         yield dest / "agents", ROOT / client / "agents"
     yield ROOT / ".claude/skills", SKILLS
-    # Shared Markdown referenced by the four optional role guides.
-    dependency = SKILLS / "unity-squad-core"
-    if not all((dependency / "references" / name).is_file() for name in ("investigation.md", "delivery.md")):
-        raise ValueError("Missing unity-squad-core")
-    for dest in skill_dirs(home):
-        yield dest / dependency.name, dependency
     for name in USER_SKILLS:
         if not (SKILLS / name / "SKILL.md").is_file():
             raise ValueError(f"Missing required skill: {name}")
         for dest in skill_dirs(home):
             yield dest / name, SKILLS / name
+
+
+def owned_skill_link(dst, src):
+    # Retired source directories may already be absent after a Git update.
+    if src.name not in RETIRED:
+        return matches(dst, src) and (src / "SKILL.md").is_file()
+    if not linked(dst) or dst.lstat().st_reparse_tag != stat.IO_REPARSE_TAG_MOUNT_POINT:
+        return False
+    return Path(os.readlink(dst).removeprefix("\\\\?\\")) == src
 
 
 def obsolete(home, pairs):
@@ -91,7 +95,7 @@ def obsolete(home, pairs):
         if folder.is_dir():
             for dst in sorted(folder.iterdir()):
                 src = SKILLS / dst.name
-                if dst not in keep and matches(dst, src) and (src / "SKILL.md").is_file():
+                if dst not in keep and owned_skill_link(dst, src):
                     yield dst, src
 
 
@@ -129,7 +133,7 @@ def install(home, plan, retire=()):
     try:
         for dst, src in retire:
             if (dst.parent.resolve() != dst.parent or not dst.is_relative_to(home)
-                    or dst.is_relative_to(ROOT) or not matches(dst, src)):
+                    or dst.is_relative_to(ROOT) or not owned_skill_link(dst, src)):
                 raise ValueError(f"Junction changed: {dst}")
             saved = backup / dst.relative_to(home)
             saved.parent.mkdir(parents=True, exist_ok=True)
@@ -137,7 +141,7 @@ def install(home, plan, retire=()):
                 raise ValueError(f"Redirected backup: {saved}")
             dst.rename(saved)
             moved.append((dst, saved))
-            if not matches(saved, src):
+            if not owned_skill_link(saved, src):
                 raise ValueError(f"Failed backup verification: {saved}")
         for dst, src, exists in plan:
             if list(inspect(home, [(dst, src)])) != [(dst, src, exists)]:

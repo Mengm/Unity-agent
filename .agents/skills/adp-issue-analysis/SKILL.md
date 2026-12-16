@@ -10,7 +10,7 @@ description: ADP / JN Workflow 历史包体搜索、内网包体链接、ADP Que
 1. Windows 使用 Python 3.11+ 和 pywin32，从当前用户的[统一凭据管理](../jnpm-cli/references/credentials.md)读取 ADP 项。将 `$SkillDir` 设为本技能真实目录。[命令及字段](references/command-catalog.md)列出允许的输入、范围和失败处理。
 2. 搜索页或关键词用 `search`，在有限分页内做本地元数据匹配。网页的查询标识可能无法直接命中。已知数字 App ID 或详情链接用 `detail`，仅核对文件用 `files`。这些命令只查元数据。修复测试交接已授权下载时，核对 App ID、有效文件名和文件 ID 后优先取独立日志和清单，再按需取包体。仅在内存使用临时链接，不向下载地址转发 ADP 凭据。
 3. 逐项复核候选、分页覆盖、项目、平台、版本语义、实际文件名和构建标识。未核实字段保持未知，多候选保留差异。搜索结果不能证明事故设备使用了该构建。
-4. 仅在需要额外的构建详情或阶段日志时读 [Alfred](../alfred-issue-analysis/SKILL.md)。授权不足或证据冲突则按[调查规则](../unity-squad-core/references/investigation.md)记录缺口。保留脱敏标识，勿粘贴原始响应。
+4. 仅在需要额外的构建详情或阶段日志时读 [Alfred](../alfred-issue-analysis/SKILL.md)。核实设备、时间、平台、底包、热更（含 0）和构建标识的对应关系。按原查询范围记录证据，分页不全、无权限或执行失败均不能判定为不存在。下载前核对已有文件的版本、来源与哈希，版本变化或文件损坏时重新获取。保留脱敏标识，勿粘贴原始响应。
 
 ## 独立文件
 

@@ -1,6 +1,6 @@
 # Unity 工程闭环设计：从调查取证到真实验收
 
-**状态：提案，待评审。** 本文面向维护 Unity-agent 的工程师、小队协调者和负责验收的项目工程师。以当前工作区为基线，包含尚未合入的 JNPM Loop 与 Claude Code 小队草案。除「现状」明确列出的能力外，下文的接口、目录、阈值和计划均为建议，不代表已上线或已获执行授权。
+**历史提案，已由[专业技能与自主执行方案](skill-first.md)取代。** 下文保留原取舍与试验用例，不能用作当前派工或审批规则。
 
 ## 1. 要做的决定
 
@@ -38,9 +38,9 @@
 
 | 当前资产 | 已有能力 | 本方案的处理 |
 |---|---|---|
-| [技能索引](../../.agents/skills/README.md)、[四队入口](../../.agents/skills/unity-squad/SKILL.md) | 领域分流、工具和项目能力发现 | 不按 Loop 复制工具，不全量加载技能库；是否可用以目标工作区为准 |
-| [授权与验收](../../.agents/skills/unity-squad-core/references/delivery.md)、[Claude Code 小队](../../.agents/skills/unity-squad/SKILL.md) | 按授权与风险分流、同候选评审与测试、失败返工 | 保留审批与独立性；抽出可共用的验收判定和失败分类，客户端继续各自派工 |
-| [JNPM 只读入口](../../tools/jnpm-adapter/README.md)、[调查方法](../../.agents/skills/unity-squad-core/references/investigation.md) | 冻结批次、按单查证、定向补查、独立复核、本地报告 | 作为调查试点；严格只读，不从工单自动切换到修复 |
+| [技能索引](../../.agents/skills/README.md) | 领域方法和工具发现 | 按目标项目的实际可用能力选择 |
+| [工程约定](../../AGENTS.md) | 授权、评审与同候选验证 | 以当前约定为准 |
+| [JNPM 只读入口](../../tools/jnpm-adapter/README.md) | 冻结批次、按单查证、定向补查、独立复核、本地报告 | 作为调查试点；严格只读，不从工单自动切换到修复 |
 | [调查策略](../../tools/jnpm-adapter/investigation.py)、[批次状态](../../tools/jnpm-adapter/claude.py) | 回执校验、有限迭代、轮次标识、SQLite 恢复 | 先原地增加回放测试。当前按证据字符串判新增；需验证改写措辞是否造成假进展 |
 | [旧版单次独立执行](../../tools/jnpm-adapter/legacy_dispatcher.py)、[执行与回执检查](../../tools/jnpm-adapter/claude_worker.py) | 独立进程接一单，父进程校验身份、角色顺序与事件，再结算 | 与交互式逐轮记录分开测试；前者是整单回放校验和进程超时，不假定两者时钟语义相同 |
 | [Orca JNPM Adapter](../../tools/jnpm-adapter/README.md) | 队列、单工单 Chat、原线程回执、串行恢复 | 机器回执和聊天报告都要核实。调查完成不表示根因已确认 |
@@ -152,10 +152,10 @@ decide(task_snapshot, observed_event, host_capabilities, now)
 
 | 领域 | 优先核实 | 至少提出一个能推翻判断的问题 |
 |---|---|---|
-| [Crash](../../.agents/skills/unity-crash-squad/SKILL.md) | 事故构建、符号、首个异常及调用路径 | 当前源码是否与事故版本不同？栈顶是否只是次生退出？资源实际释放由哪个条件控制？ |
-| [Bugfix](../../.agents/skills/unity-bugfix-squad/SKILL.md) | 触发条件、首个异常点、正常对照、真实资源来源 | 最终加载的是目标资源还是覆盖版本？异常是否早于被怀疑的步骤？ |
-| [Engine](../../.agents/skills/unity-engine-squad/SKILL.md) | 调用者、跨仓接口、版本兼容性 | 是否存在不经该入口的调用者，或旧包仍依赖旧行为？ |
-| [Performance](../../.agents/skills/unity-performance-squad/SKILL.md) | 可比采样、关键路径、等待与工作量 | 变化是否来自场景、采样窗口、预热或工作量不同？ |
+| [Crash](../../.agents/skills/local-crash-analysis/SKILL.md) | 事故构建、符号、首个异常及调用路径 | 当前源码是否与事故版本不同？栈顶是否只是次生退出？资源实际释放由哪个条件控制？ |
+| [Bugfix](../../.agents/skills/diagnosing-bugs/SKILL.md) | 触发条件、首个异常点、正常对照、真实资源来源 | 最终加载的是目标资源还是覆盖版本？异常是否早于被怀疑的步骤？ |
+| [Engine](../../.agents/skills/unity-source-research/SKILL.md) | 调用者、跨仓接口、版本兼容性 | 是否存在不经该入口的调用者，或旧包仍依赖旧行为？ |
+| [Performance](../../.agents/skills/analysis-profiler-data/SKILL.md) | 可比采样、关键路径、等待与工作量 | 变化是否来自场景、采样窗口、预热或工作量不同？ |
 
 沿用当前 JNPM 每单 **4 轮主查、2 轮独立复核、30 分钟软预算、连续 2 轮无新增证据停止追加主查**。确认根因、复杂判断、冲突证据及用户指定情况要求独立复核。复核 `revise` 后先回答异议；需要复核而预算不足时保留未确认，不将预算到期当作通过。复核接受“证据不足”的报告不等于接受根因。
 

@@ -1,6 +1,6 @@
 # 虚拟纹理取证
 
-先明确要验证的关联。可用线索包括 Granite / SVT 调用栈、材质的 `m_BuildTextureStacks`、`svt/` 下的 `.gts` 索引或 `.gtp` 页文件。仅见异步读取失败、通用 PageFiles 字样或构建目录中的日志时，先回到[通用调查](../../unity-squad-core/references/investigation.md)定位失败对象。
+先明确要验证的关联。可用线索包括 Granite / SVT 调用栈、材质的 `m_BuildTextureStacks`、`svt/` 下的 `.gts` 索引或 `.gtp` 页文件。仅见异步读取失败、通用 PageFiles 字样或构建目录中的日志时，核对调用者、实际加载文件、请求长度、实读长度和返回值，再判断是否涉及该资源。
 
 ## 按问题选取同版证据
 

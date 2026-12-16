@@ -18,15 +18,14 @@ import install_links as links
 class BotProtocol(unittest.TestCase):
     def test_protocol_selected_by_original_handoff(self):
         root = Path(__file__).resolve().parents[1]
-        identity = (root / "bots/claude/unity_coordinator.md").read_text(encoding="utf-8")
-        for term in ("JNPM V2.2", "unversioned V2.1", "exactly one done reply",
-                     "next useful authorized step", "Before modifying the project"):
-            self.assertIn(term, identity)
-        refs = root / ".agents/skills/unity-squad/references"
+        refs = root / "tools/jnpm-adapter/protocol"
         protocol = (refs / "orca-host.md").read_text(encoding="utf-8")
-        for term in ("orca-host-v2.1.md", "AskUserQuestion", "只读方案获确认后仍不实施",
-                     "均不发机器回执", "先在原 Chat", "只发一次", "不盲目重发"):
-            self.assertIn(term, protocol)
+        for file in ("orca-host.md", "orca-host-v2.1.md"):
+            old = root / ".agents/skills/unity-squad/references" / file
+            link = old.read_text(encoding="utf-8").split("](", 1)[1].split(")", 1)[0]
+            self.assertEqual((old.parent / link).resolve(strict=True), refs / file)
+        self.assertIn("orca-host-v2.1.md", protocol)
+        self.assertIn("AskUserQuestion", protocol)
         self.assertNotIn("needs_approval", protocol)
         example = protocol.split("<原标记> ", 1)[1].splitlines()[0]
         self.assertEqual({"status", "result", "summary"}, set(json.loads(example)))
@@ -163,6 +162,10 @@ class BotFinder(unittest.TestCase):
                 self.assertEqual(result.stderr, "")
             return [(hit["name"], Path(hit["path"])) for hit in json.loads(result.stdout)]
 
+        package = add(self.project, "package", "切换 file: 本地依赖")
+        self.assertEqual(query("--keywords", "本地依赖"), [("package", package)])
+        add(self.project, "manual", "仅手动 file: 本地依赖", "disable-model-invocation: true")
+        self.assertEqual(query("--keywords", "本地依赖"), [("package", package)])
         same = add(shared, "same", "topic")
         add(self.project, "same", "topic shadow")
         fallback = add(self.project, "fallback", "topic other")

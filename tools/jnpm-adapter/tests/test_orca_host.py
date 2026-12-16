@@ -114,12 +114,13 @@ class HostedTests(unittest.TestCase):
             self.host.start('resolve', self.loop, 80001)
         second = self.host.start('resolve', self.loop, 80001, from_investigation=1)
         self.assertNotEqual(first['chat'], second['chat'])
-        self.assertIn('unity-bugfix-squad/SKILL.md', self.call.mails[0]['body'])
-        self.assertIn('trace_engine_revision.py', self.call.mails[0]['body'])
         prompt = self.call.mails[0]['body']
-        self.assertIn('假设', prompt)
-        self.assertNotRegex(prompt, r'(?i)BuildSVT|Manifest|JNFS|Granite')
-        self.assertIn('download_evidence.py', prompt)
+        self.assertIn('从第 1 轮', prompt)
+        self.assertNotIn('squad', prompt)
+        self.assertNotIn('/goal', prompt)
+        rules = Path(__file__).resolve().parents[1] / 'protocol/orca-host.md'
+        self.assertTrue(rules.is_file())
+        self.assertIn(rules.as_posix(), prompt)
         self.assertIn('jnpm-cli/SKILL.md', prompt)
         for skill in ('issue-detail', 'download-run-pc-zip', 'download-install-apk', 'unity-build-packaging'):
             self.assertNotIn(skill, prompt)

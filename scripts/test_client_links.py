@@ -52,17 +52,11 @@ class Clients(unittest.TestCase):
         self.assertNotIn("permissionMode", meta)
         self.assertIn(gen.MARKER + "claude/unity_reviewer.md", outputs[reviewer])
 
-    def test_unity_squad_is_explicit_and_project_scoped(self):
-        import yaml
-
-        source = gen.SKILLS / "unity-squad"
-        for entry in (source / "SKILL.md", gen.ROOT / ".claude/commands/unity-squad.md"):
-            meta, body = gen.document(entry)
-            self.assertIs(meta["disable-model-invocation"], True)
-            self.assertIn("$ARGUMENTS", body)
-        policy = yaml.safe_load((source / "agents/openai.yaml").read_text(encoding="utf-8"))
-        self.assertIs(policy["policy"]["allow_implicit_invocation"], False)
-        self.assertNotIn("unity-squad", links.USER_SKILLS)
+    def test_skill_entrypoints_are_independent(self):
+        self.assertEqual(set(links.USER_SKILLS), {"bytedance-auth", "bytedance-codebase", "find-local-skill"})
+        self.assertFalse((gen.ROOT / ".claude/commands/unity-squad.md").exists())
+        for name in links.RETIRED:
+            self.assertFalse((gen.SKILLS / name / "SKILL.md").exists())
 
     def test_minimal_role_routes(self):
         roles = gen.read_roles()
@@ -94,16 +88,15 @@ class Junctions(unittest.TestCase):
                 dst.rmdir()
 
     @patch.dict(os.environ, CODEX_HOME="", CLAUDE_CONFIG_DIR="")
-    def test_six_skills_and_legacy_migration(self):
+    def test_discovery_and_legacy_migration(self):
         from _winapi import CreateJunction
-        expected = {"bytedance-auth", "bytedance-codebase", "unity-bugfix-squad",
-                    "unity-crash-squad", "unity-engine-squad", "unity-performance-squad"}
+        expected = set(links.USER_SKILLS)
         pairs = list(links.layout(self.home))
         roots = links.skill_dirs(self.home)
         aliases = self.home / ".codex/skills"
         for folder in (*roots, aliases):
             self.assertEqual({dst.name for dst, _ in pairs if dst.parent == folder},
-                             set() if folder == aliases else expected | {"unity-squad-core"})
+                             set() if folder == aliases else expected)
             folder.mkdir(parents=True)
             CreateJunction(str(links.SKILLS / "rdc-cli"), str(folder / "rdc-cli"))
         (aliases / ".system").mkdir()
@@ -115,6 +108,30 @@ class Junctions(unittest.TestCase):
         self.assertTrue((aliases / ".system").is_dir())
         self.assertTrue(links.matches(aliases / "personal", self.a))
         self.assertEqual(len(list(self.home.glob("Unity-agent-links-*/**/rdc-cli"))), 4)
+
+    @patch.dict(os.environ, CODEX_HOME="", CLAUDE_CONFIG_DIR="")
+    def test_retire_only_our_dangling_junctions(self):
+        from _winapi import CreateJunction
+        folder = links.skill_dirs(self.home)[0]
+        folder.mkdir(parents=True)
+        local = folder / "unity-engine-squad"
+        local.mkdir()
+        foreign = folder / "unity-performance-squad"
+        CreateJunction(str(self.a), str(foreign))
+        old = folder / "unity-squad-core"
+        with patch.object(links, "SKILLS", self.home / "checkout"):
+            target = links.SKILLS / old.name
+            target.mkdir(parents=True)
+            CreateJunction(str(target), str(old))
+            target.rmdir()
+            self.assertFalse(old.exists())
+            self.assertEqual(list(links.obsolete(self.home, [])), [(old, target)])
+            links.install(self.home, [], [(old, target)])
+            self.assertFalse(os.path.lexists(old))
+        self.assertTrue(local.is_dir())
+        self.assertTrue(links.matches(foreign, self.a))
+        self.assertEqual((self.a / "local.txt").read_text(), "keep")
+        foreign.rmdir()
 
     def test_setup_without_bot_only_installs_claude_agents(self):
         config = self.home / "Claude profile"

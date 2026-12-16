@@ -1,6 +1,6 @@
 # 固定候选
 
-协调官核对授权范围、Git 状态（含未跟踪文件）、实际差异和构建日志。先通过 `git status --short -uall` 逐项核实，排除其他人的改动。每个获准文件用一个相对于仓库根的 `--source`，包括新测试。每个实际产物用一个 `--artifact`。选择新的清单路径。
+核对授权范围、Git 状态（含未跟踪文件）、实际差异和构建日志。先通过 `git status --short -uall` 逐项核实，排除其他人的改动。每个获准文件用一个相对于仓库根的 `--source`，包括新测试。每个实际产物用一个 `--artifact`。选择新的清单路径。
 
 ```powershell
 $id = py -3 -B -X utf8 "$s/verify_candidate.py" $root $manifest --create C1 --source $source --source $newTest --artifact $editor --artifact $player

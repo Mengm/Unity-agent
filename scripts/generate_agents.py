@@ -1,4 +1,4 @@
-"""Generate Unity squad roles from .agents/agents. Requires Python 3.11+ and PyYAML."""
+"""Generate optional Unity roles from .agents/agents. Requires Python 3.11+ and PyYAML."""
 
 import argparse
 import json

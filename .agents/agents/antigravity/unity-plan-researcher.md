@@ -1,6 +1,6 @@
 ---
 name: unity-plan-researcher
-description: 为 Codex 引擎小队做只读源码和现有证据调研。
+description: 对 Unity 做只读源码和现有证据调研。
 mainAgent: true
 subagent: true
 model: inherit

@@ -1,6 +1,6 @@
 # Skill 分类索引
 
-本检出共 **96 个 skill，11 类用途**。点击名称可打开对应的 `SKILL.md`。也可以按来源查看 [Matt Pocock 技能导航](#matt-pocock)。
+本检出共 **92 个 skill，11 类用途**。点击名称可打开对应的 `SKILL.md`。也可以按来源查看 [Matt Pocock 技能导航](#matt-pocock)。
 
 未随本检出提供的 `ask-matt`、`report-shadercompile-errors`、`renderdoc-analyze` 按名查找，不计入统计。
 
@@ -8,10 +8,10 @@
 
 | 类型 | 数量 |
 |---|---:|
-| [Unity 专业分工](#squads) | 8 |
+| [Unity 源码与评审](#unity-research) | 3 |
 | [需求规划与任务执行](#planning) | 11 |
 | [架构设计与代码质量](#engineering) | 7 |
-| [Unity 构建发布与包体操作](#build) | 9 |
+| [Unity 构建发布与包体操作](#build) | 10 |
 | [性能采集与内存分析](#performance) | 5 |
 | [图形渲染与资源检查](#graphics) | 7 |
 | [调试、崩溃与设备排障](#debugging) | 14 |
@@ -35,7 +35,7 @@ JNPM、Alfred 和 ADP 共用一份 Windows 用户加密配置。换机时参见 
 | `lark-cli` | [windows-google-ai-proxy](windows-google-ai-proxy/SKILL.md)、[auto-reflection-and-evolution](auto-reflection-and-evolution/SKILL.md) | 前者可选用 CLI 读取需登录的飞书文档。后者经 `lark-base` 或 `lark-im` 写记录、发报告时需要，也可使用其他已授权的飞书工具。 |
 | 两者 | [bytedance-insearch](bytedance-insearch/SKILL.md) | 搜索 `--source feishu.cn`、读取飞书文档或消息时还要有飞书用户会话。可用 `bytedcli --no-auto-upgrade lark login` 配置，用 `bytedcli --no-auto-upgrade insearch status` 检查。 |
 
-四队按任务调用这些 Skill。架构师查内部资料、崩溃工程师查 Slardar、版本工程师查 MR 时使用 `bytedcli`。性能工程师发布飞书报告、版本工程师向群里发送评审邀请时使用 `lark-cli`。只查 MR 无需飞书授权，只发已有链接无需查询 Codebase。
+查内部资料、Slardar 或 MR 时使用 `bytedcli`。获授权发布飞书报告或发送评审邀请时使用 `lark-cli`。只查 MR 无需飞书授权，只发已有链接无需查询 Codebase。
 
 <a id="cli-setup"></a>
 
@@ -74,12 +74,9 @@ lark-cli auth login --scope docx:document:readonly
 
 **Claude Code 和 Orca** 在 Windows 仓库根目录先运行 `.\setup.bat` 预览，确认后执行 `.\setup.bat --apply` 和 `.\setup.bat --check`。该流程和以下四端流程都会为已配置的本机 Claude Bot 生成 [find-local-skill 双库入口](../../tools/orca/templates/claudecode/skills/find-local-skill/SETUP.md)，单独计数，不增加用户级联接。用 `.\setup.bat --check-bot` 核对在线 Bot 和检索结果。仅安装 8 个 Claude 角色时使用 `scripts/install_links.py --claude-agents` 配合 `--dry-run`、`--install` 和 `--check`。详见[安装入口](../../README.md)。
 
-四端只向用户级目录联接以下 6 个 Skill。Codex 和 Gemini CLI 共用一处入口，Claude Code 和 Antigravity 各用一处，共 18 个 Skill 联接。另建 3 个 `unity-squad-core` 共享说明联接。
+四端向三个用户级技能目录联接 `bytedance-auth`、`bytedance-codebase` 和 [find-local-skill](find-local-skill/SKILL.md)。Codex 和 Gemini CLI 共用一处，Claude Code 和 Antigravity 各一处。查找入口从仓库按问题定位专业技能，跨项目使用无需安装全部技能。Orca 的同名专用入口另支持 T3 项目库。
 
-- 字节认证与代码托管用 `bytedance-auth`、`bytedance-codebase`。
-- Unity 四队用 `unity-bugfix-squad`、`unity-crash-squad`、`unity-engine-squad`、`unity-performance-squad`。
-
-完整技能库仍在仓库的 `.agents/skills`。四端角色通过各自的 `agents` 联接定位仓库，按任务读取其他技能。Antigravity 调研和评审也从仓库读取阶段技能和参考资料。仓库内部的 `.claude/skills` 仍指向完整技能库，因此在本仓库打开客户端时可以发现更多技能。
+完整技能库位于 `.agents/skills`，仓库内部的 `.claude/skills` 仍指向这里。升级时识别本检出的旧小队联接，即使源目录已移除也能归档。仅在用户级和原 Bot 的预览结果与预期一致时执行安装。
 
 在 Windows 的 Unity-agent 仓库根目录使用 Python 3.11+ 和 PyYAML。下面的命令生成配置、预览差异、建立联接并检查结果。
 
@@ -93,7 +90,7 @@ python -B -X utf8 scripts/generate_agents.py --check
 
 从全量安装升级时，先检查 `--dry-run` 列出的 `Archive`。执行 `--install` 或 `--repair` 会补齐缺失项，并把指向当前仓库同名技能的多余联接（含旧 Codex 别名）移到 `~/Unity-agent-links-<时间>/`，保留原目录结构。实体技能、系统文件和其他来源的无关入口保持原样。需要撤回时，先确认原位空闲，再将备份联接移回对应目录。不要递归删除联接。
 
-遇到 `Conflict` 时先核对同名项，合并要保留的差异后使用 `--repair --adopt` 备份并切换。用户角色目录存在其他角色时脚本会停止。验收时 `--check` 应报告 26 个联接（18 个技能、3 个公共库联接、4 个角色目录、1 个仓库内部联接），待修改、冲突和待归档均为 0。新开会话刷新技能列表。新增仓库技能不会增加用户级入口。
+遇到 `Conflict` 时先核对同名项，合并要保留的差异后使用 `--repair --adopt` 备份并切换。用户角色目录存在其他角色时脚本会停止。验收时 `--check` 应报告 14 个联接（9 个技能、4 个角色目录、1 个仓库内部联接），待修改、冲突和待归档均为 0。新开会话刷新技能列表。新增仓库技能不会增加用户级入口。
 
 | 客户端 | 用户级角色目录 | 用户级 Skill 入口 |
 |---|---|---|
@@ -104,24 +101,17 @@ python -B -X utf8 scripts/generate_agents.py --check
 
 四端从 [7 个通用角色](../agents/) 生成各自配置。Gemini CLI 和 Antigravity 默认继承会话模型。Antigravity 另外保留 [2 个只读专项角色](../agents/antigravity/)，独立调研和评审仍使用原角色名。避免让 CC Switch 或其他安装器向相同入口同步副本。联接不会安装客户端、授予工具权限或配置登录态。
 
-这里的联接只配置客户端角色和技能，不创建或修改 Orca Bot。
+已有 Bot 的双库检索入口单独安装和备份。安装器不创建 Bot 或改写 Bot 身份。
 
-<a id="squads"></a>
+<a id="unity-research"></a>
 
-## Unity 专业分工
+## Unity 源码与评审
 
 | Skill | 用途 |
 |---|---|
-| [unity-engine-squad](unity-engine-squad/SKILL.md) | 设计和实现 Unity 新功能、接口改造及跨仓集成。 |
-| [unity-bugfix-squad](unity-bugfix-squad/SKILL.md) | 定位和修复功能、资源加载、编译打包及渲染错误。 |
-| [unity-crash-squad](unity-crash-squad/SKILL.md) | 分析和修复崩溃、卡死、死锁及 GPU Hang。 |
-| [unity-performance-squad](unity-performance-squad/SKILL.md) | 定位帧耗时、加载和内存瓶颈，验证优化收益。 |
-| [unity-source-research](unity-source-research/SKILL.md) | 调研源码、接口与备选方案，向调度者提供只读证据。 |
-| [unity-plan-review](unity-plan-review/SKILL.md) | 独立评审方案的可行性、影响和验收条件。 |
-| [unity-code-review](unity-code-review/SKILL.md) | 对照原始授权、验收条件及适用的获批方案审查 Git 或 P4 改动。 |
-| [unity-squad](unity-squad/SKILL.md) | Claude Code 项目专用；在 Unity-agent 根目录显式调用 `/unity-squad`，用普通 Agent 协调调查、审批和验收，不加入用户级联接。 |
-
-四队共用[调查规则](unity-squad-core/references/investigation.md)与[授权及验收要求](unity-squad-core/references/delivery.md)。
+| [unity-source-research](unity-source-research/SKILL.md) | 定位源码入口、接口版本、状态写入与调用约束。 |
+| [unity-plan-review](unity-plan-review/SKILL.md) | 独立核对因果依据、方案风险和验收条件。 |
+| [unity-code-review](unity-code-review/SKILL.md) | 对照原始授权、验收条件及适用方案审查 Git 或 P4 改动。 |
 
 <a id="planning"></a>
 

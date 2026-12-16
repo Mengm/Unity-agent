@@ -7,6 +7,8 @@ description: Unity Profiler .data 文件性能分析。解析二进制采样数�
 
 将 Unity Profiler 二进制 `.data` 文件转化为可操作的性能洞察。
 
+量化修复收益前对齐设备、引擎和包版本、场景、负载、预热与采样区间。沿长帧关键路径区分 CPU 工作、GPU 等待和 GC。缺少可比样本时只报告观察与假设。需要补采时可参考 [Player 采集](../unity-player-profiler-capture/SKILL.md)，内存问题参考[内存分析](../unity-memory-profiler/SKILL.md)。项目特有的 `analysis-memory-snapshot`、`qa-unityperf-locator` 和 `unity-runtime-profiler` 按名查找。
+
 ## 工具位置
 
 分析脚本位于本 skill 目录中：

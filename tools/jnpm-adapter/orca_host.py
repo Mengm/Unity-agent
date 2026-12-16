@@ -15,7 +15,7 @@ from claude import Loop, workspace
 from preview import JNPM_CLI, readonly_call
 
 ROOT = Path(__file__).resolve().parents[2]
-RULES = ROOT / '.agents/skills/unity-squad/references/orca-host.md'
+RULES = Path(__file__).resolve().parent / 'protocol/orca-host.md'
 PREFIX = 'orca_session_id:'
 BOT = 'Unity工程协调官'
 PROTOCOL = '2.2'
@@ -70,8 +70,8 @@ def handoff(root, job, mode, marker):
                 '不得访问真实工单和项目，不改文件，不执行修复。')
     else:
         goals = {
-            'once': '仅只读调查，不申请实施。',
-            'plan': ('只读方案验证。独立查证关联文档、本地 Git 历史和目标版本覆盖，原生专家和独立评审核实方案。'
+            'once': '只读调查本单根因，交付可核实的因果依据、反证及未确认项，不申请实施。',
+            'plan': ('只读方案验证。独立查证关联文档、本地 Git 历史和目标版本覆盖，对方案做独立复核。'
                      '在本 Chat 用 AskUserQuestion 请求真人确认方案，明确仅确认方案、不授权实施。'
                      '确认后仅交付 planned，拒绝则 rejected。全程禁止修改工程、构建、复现、回写、外发。'),
             'resolve': ('修复测试。允许本单调查、读取构建日志、下载同版辅助文件和包体、解压、安装、启动、复现及测试，'
@@ -83,20 +83,12 @@ def handoff(root, job, mode, marker):
                 f"指派人ID {job['owner']}、退回 {job['reverts']} 次。" + goals[mode]
                 + f' JNPM 只读查询统一使用 "{sys.executable}" -B -X utf8 "{JNPM_CLI}" call，'
                 + f'按 "{(JNPM_CLI.parents[1] / "SKILL.md").as_posix()}" 核对字段和评论，不预读项目同类技能。'
-                  '根据现场证据和调用链提出可验证的假设，只加载当前缺口对应的技能。查询构建记录和日志用 Alfred，独立文件用 ADP，'
-                  '需要整包或深入诊断打包失败时再加载对应专用技能。')
+                  '按问题自主选择工具和专业技能，区分现场事实、推断与未验证项。')
     if job and job.get('from_investigation'):
-        squad = RULES.parents[2] / 'unity-bugfix-squad/SKILL.md'
-        if not squad.is_file():
-            raise ValueError('missing Bugfix squad')
         goal += (f' 从第 {job["from_investigation"]} 轮已完成的只读调查转入修复测试。'
-                 f'主队仅用 {squad.as_posix()}，按共享调查规则重新核查现场和事故版本。'
-                 '已授权只读查 ADP 历史包、Alfred 构建及日志和 P4 元数据，按需用 trace_engine_revision.py 核实平台提交。'
-                 '按领域技能选择能验证或推翻假设的证据，缺少同版独立文件时可用 ADP 的 download_evidence.py 获取。'
-                 '原调查不构成实施批准，在本 Chat 对具体方案取得真人批准后再修复、独立评审和测试。')
+                 '复用可核验的原件，核对事故版本和当前基线。原调查不构成实施批准。')
     return (f'JNPM V{PROTOCOL} [{mode}] {goal} 唯一工作区 {root.as_posix()}，禁止新检出或切换分支。'
-            f'先读并严格遵守 {RULES.as_posix()}。本 Chat 是唯一协调者，只用 Claude Code 原生子代理。'
-            '不得转派 Bot 或 Worker。有已授权的有效下一步就继续，进度、补证和审批仅在本 Chat 处理。'
+            f'遵守 {RULES.as_posix()}。本单的调查、审批和验收限本 Chat。'
             f'所有工作结束并展示中文报告后，仅向原 handoff 回复一次 done，前缀为 {marker}。')
 
 

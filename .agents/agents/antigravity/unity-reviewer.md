@@ -1,6 +1,6 @@
 ---
 name: unity-reviewer
-description: 为 Codex 引擎小队分别评审方案和实现，提供独立结论和证据。
+description: 独立评审 Unity 方案和实现，提供结论和证据。
 mainAgent: true
 subagent: true
 model: inherit

@@ -1,5 +1,0 @@
-interface:
-  display_name: "Unity 小队协调（Claude Code 专用）"
-  short_description: "按授权协调 Unity 调查、开发和验收"
-policy:
-  allow_implicit_invocation: false

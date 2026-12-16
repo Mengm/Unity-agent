@@ -6,14 +6,14 @@
 
 ## 目前怎么运行
 
-主入口是**一个本机 Orca Claude Code Bot、一个现有 T3 工作区、一单一个独立 Chat**。Python 查单、去重、派发、收件和维护串行占用；Claude Code 主会话按 [Unity Squad](../.agents/skills/unity-squad/SKILL.md) 选择原生子代理、组织调查和评审。不创建工作树。等待决策、回执不完整或执行状态不明时，不派下一单。
+主入口是**一个本机 Orca Claude Code Bot、一个现有 T3 工作区、一单一个独立 Chat**。Python 查单、去重、派发、收件和维护串行占用；Claude Code 主会话按问题自主选用[专业技能](../.agents/skills/README.md)，按需协查。不创建工作树。等待决策、回执不完整或执行状态不明时，不派下一单。
 
 | 使用场景 | 入口与边界 |
 |---|---|
 | Orca 工单试点 | `dispatcher.py bot once` 只调查，`bot plan` 只确认方案，`bot resolve` 才是待验证的实施入口。三者不能互相替代。 |
-| 手动工程任务 | 在仓库根目录使用 `/unity-squad`，不需要启动派单程序。 |
+| 手动工程任务 | 在工作区直接提出目标，不需要启动派单程序。 |
 
-**V2.2 以明确结束通知为准。** 进度、失败路径、权限和用户问答留在原 Chat。任务仍有已授权的有效下一步时继续执行。协调官核实全部关联任务结束后，先在 Chat 交付中文报告，再回复原 handoff 一次 `done`。Python 保留占用直到身份核对、专用终端回收和结算完成。旧协议按原顺序交付，见 [V2.1 历史协议](../.agents/skills/unity-squad/references/orca-host-v2.1.md)。
+**V2.2 以明确结束通知为准。** 进度、失败路径、权限和用户问答留在原 Chat。任务仍有已授权的有效下一步时继续执行。协调官核实全部关联任务结束后，先在 Chat 交付中文报告，再回复原 handoff 一次 `done`。Python 保留占用直到身份核对、专用终端回收和结算完成。旧协议按原顺序交付，见 [V2.1 历史协议](../tools/jnpm-adapter/protocol/orca-host-v2.1.md)。
 
 ## 实际验证记录
 
