@@ -15,6 +15,8 @@ python "$SkillDir/scripts/jnpm_cli.py" call <tool> <input-option> [--confirm-wri
 - 报告：`getMyWeeklyReport`、`getTeamVersionReport`、`getTeamWorkloadForecast`、`getTeamEstimationReport`
 - QA 查询：`query_issues_overdue`、`query_closed_demands`、`query_created_bugs`、`query_closed_bugs`、`query_finished_autonomous_tasks`、`query_closed_demands_by_version`、`query_created_bugs_by_version`、`query_closed_bugs_by_version`、`query_pending_test_demands`、`query_remaining_bugs`
 
+`getIssueComments` 的 `page` 和 `page_size` 均为正整数，默认值分别为 1 和 20。每次调用重新读取同单评论数组，按原顺序在本地切页。响应形如 `{"ok":true,"data":[{"id":123}],"total":1}`。顶层 `total` 统计此次接口返回的全部条目，超出范围的页返回空数组。服务端未提供独立总数，跨页查询期间列表可能变化。
+
 `query_issues_overdue` 的 `send_msg=true` 会向外发送消息，按写入处理；逐收件人记录结果，飞书不提供消息读回时返回 `provider-accepted-no-readback`，部分成功使用退出码 `6`。
 
 ## 写入命令

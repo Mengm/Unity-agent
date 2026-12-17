@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import contextlib
 import functools
 import importlib.util
 import inspect
+import io
 import json
 from pathlib import Path
 import subprocess
@@ -80,6 +82,48 @@ class JnpmCliContractTests(unittest.TestCase):
         finally:
             self.cli.PUBLIC_TOOL_FUNCTIONS.clear()
             self.cli.PUBLIC_TOOL_FUNCTIONS.update(originals)
+
+    def call_comments(self, payload, **params):
+        args = json.dumps({"issue_id": 123, **params})
+        stdout = io.StringIO()
+        with mock.patch.object(self.cli, "_jnpm_request", return_value=payload) as request, mock.patch.object(
+            sys, "argv", ["jnpm.py", "call", "getIssueComments", "--args-json", args]
+        ), contextlib.redirect_stdout(stdout):
+            code = self.cli.main()
+        return code, json.loads(stdout.getvalue()), request
+
+    def test_comments_page_locally_without_repeating_the_first_page(self):
+        rows = [{"id": i} for i in (8, 3, 9, 2)]
+        for page, size, expected in [(1, 2, rows[:2]), (2, 2, rows[2:]), (3, 2, []), (2, 3, rows[3:])]:
+            with self.subTest(page=page, size=size):
+                code, result, request = self.call_comments(rows, page=page, page_size=size)
+                self.assertEqual(0, code)
+                self.assertEqual({"ok": True, "data": expected, "total": 4}, result)
+                request.assert_called_once_with(
+                    "GET", "v1/open-api/projects/issues/123/comments",
+                    params={"projectId": self.cli.JNPM_PROJECT_ID},
+                )
+
+    def test_comments_default_page_and_empty_list(self):
+        for count in (0, 4, 21):
+            rows = [{"id": i} for i in range(count)]
+            code, result, _ = self.call_comments(rows)
+            self.assertEqual(0, code)
+            self.assertEqual({"ok": True, "data": rows[:20], "total": count}, result)
+
+    def test_comments_invalid_page_does_not_query_jnpm(self):
+        for key in ("page", "page_size"):
+            for value in (0, -1, True):
+                code, result, request = self.call_comments([], **{key: value})
+                self.assertEqual(2, code)
+                self.assertEqual("ARGUMENT_ERROR", result["error"]["code"])
+                request.assert_not_called()
+
+    def test_comments_api_error_or_unexpected_shape_is_not_an_empty_page(self):
+        for payload in ({"error": "denied", "status": "error"}, None, {"total": 4}, [None]):
+            code, result, _ = self.call_comments(payload)
+            self.assertEqual(5, code)
+            self.assertFalse(result["ok"])
 
     def test_every_write_command_has_non_mutating_dry_run(self):
         payloads = {

@@ -715,7 +715,7 @@ def getIssueVcsRecords(issue_id: int, limit: int = 10000, offset: int = 0) -> st
 
 def getIssueComments(issue_id: int, page: int = 1, page_size: int = 20) -> str:
     """
-    获取任务评论列表。
+    按接口原顺序对本次取回的评论列表做本地分页。
 
     Args:
         issue_id: 任务 ID
@@ -723,19 +723,22 @@ def getIssueComments(issue_id: int, page: int = 1, page_size: int = 20) -> str:
         page_size: 每页数量，默认 20
 
     Returns:
-        评论列表
+        CLI 的 data 为当前页数组，顶层 total 为本次取回的评论条数。
     """
-    try:
-        _require_project_id()
-        params = {
-            "projectId": JNPM_PROJECT_ID,
-            "page": page,
-            "pageSize": page_size,
-        }
-        result = _jnpm_request("GET", f"v1/open-api/projects/issues/{issue_id}/comments", params=params)
-        return json.dumps(result, ensure_ascii=False, default=str)
-    except Exception as e:
-        return json.dumps({"error": str(e), "status": "error"}, ensure_ascii=False)
+    if page < 1 or page_size < 1:
+        raise CliArgumentError("page 和 page_size 必须是正整数")
+    _require_project_id()
+    # The comments endpoint ignores page/pageSize and limit/offset.
+    comments = _jnpm_request(
+        "GET", f"v1/open-api/projects/issues/{issue_id}/comments",
+        params={"projectId": JNPM_PROJECT_ID},
+    )
+    if isinstance(comments, dict) and ("error" in comments or comments.get("status") == "error"):
+        raise CliApiError(str(comments.get("error") or "JNPM 评论查询失败"))
+    if not isinstance(comments, list) or not all(isinstance(item, dict) for item in comments):
+        raise CliApiError("JNPM 评论响应不是预期的评论数组")
+    start = (page - 1) * page_size
+    return json.dumps({"comments": comments[start:start + page_size], "total": len(comments)}, ensure_ascii=False)
 
 
 def uploadAttachment(file_path: str) -> str:
@@ -1997,6 +2000,8 @@ def _tool_schema(name):
                 schema["type"] = [schema["type"], "null"]
         if name == "batchUpdateIssues" and param_name == "ids":
             schema["minItems"] = 1
+        if name == "getIssueComments" and param_name in ("page", "page_size"):
+            schema["minimum"] = 1
         if name == "createIssue" and param_name == "custom_attributes":
             schema["items"] = {
                 "type": "object",
@@ -2353,6 +2358,9 @@ def main():
                     parsed.allow_outside_workspace,
                 )
         response = {"ok": True, "data": data}
+        if parsed.command == "call" and parsed.tool == "getIssueComments":
+            # Keep the existing CLI data array for callers that iterate over it.
+            response.update(data=data["comments"], total=data["total"])
         print(json.dumps(response, ensure_ascii=False, default=str))
         return 0
     except Exception as exc:
