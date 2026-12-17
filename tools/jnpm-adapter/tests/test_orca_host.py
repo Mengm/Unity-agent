@@ -357,19 +357,72 @@ class HostedTests(unittest.TestCase):
                 self.assertLessEqual(len(self.call.goal), 4000)
                 for term in ('unity_goal_setter', 'Task Goal v1', 'AC1', '不得代拟', '逐项'):
                     self.assertIn(term, self.call.goal)
+                self.assertIn('内部记录', self.call.goal)
+                self.assertNotIn('在主会话展示', self.call.goal)
+                # The evaluator should need only the bound reply result, never a future turn.
+                condition, instructions = self.call.goal.split('执行要求：', 1)
+                self.assertIn('orca orchestration reply --id root', condition)
+                self.assertIn('messageId', condition)
+                self.assertIn('原线程', condition)
+                self.assertNotIn('NO_REPLY', self.call.goal)
+                self.assertNotIn('续轮', self.call.goal)
+                self.assertIn('第一句直接说准备查什么', instructions)
+                self.assertNotIn('{handoff_message_id}', self.call.goal)
+                self.assertEqual(self.call.goal, self.host.current()['goal'])
                 if mode == 'demo':
                     self.assertNotIn('jnpm.py', self.call.goal)
                     self.assertIn('仅将虚构题面', self.call.goal)
                 else:
                     self.assertIn('正文', self.call.goal)
                     self.assertIn('评论', self.call.goal)
+                    self.assertIn('静默核单', instructions)
                 self.assertIn(result['tag'], self.call.goal)
-                self.assertIn('已发出回执即停止', self.call.goal)
+                self.assertIn('结果不明只查原线程，不重发', self.call.goal)
                 self.assertEqual('request-1', self.host.current()['goal_request'])
                 self.host.collect(self.loop)
                 self.call.reply('cancelled')
                 self.host.collect(self.loop)
                 self.assertEqual(1, sum(a[:2] == ('agent', 'send') for a in self.call.calls))
+
+    def test_receipt_can_settle_on_first_finished_turn_without_a_confirmation(self):
+        self.host.start('once', self.loop, 80001)
+        self.call.entries.append(dict(kind='message', role='assistant', text='已定位到错误，缺少设备日志。'))
+        self.call.reply('investigated')
+        self.call.calls.clear()
+        self.assertEqual('investigated', self.host.collect(self.loop)['receipt']['result'])
+        self.assertEqual([('agent', 'read'), ('agent', 'wait')],
+                         [a[:2] for a in self.call.calls if a[0] == 'agent'])
+        self.assertFalse(self.host.status()['occupied'])
+
+    def test_quiet_followups_do_not_resend_or_release_before_verified_turn(self):
+        self.host.start('once', self.loop, 80001)
+        self.call.entries.append(dict(kind='message', role='assistant', text='没有现场读取记录，暂时无法确定原因。'))
+        self.call.entries.append(dict(kind='message', role='assistant', text='NO_REPLY'))
+        # Silence, even after a finished turn, is not a machine receipt.
+        self.assertEqual('running', self.host.collect(self.loop)['status'])
+        self.call.reply('investigated')
+        self.call.state = 'working'
+        for _ in range(3):
+            self.call.entries.append(dict(kind='message', role='assistant', text='NO_REPLY'))
+            self.assertEqual('running', self.host.collect(self.loop)['status'])
+            self.assertTrue(self.host.status()['occupied'])
+            self.assertIsNotNone(self.call.terminal)
+        self.call.state = 'done'
+        self.assertEqual('investigated', self.host.collect(self.loop)['receipt']['result'])
+        self.assertFalse(self.host.status()['occupied'])
+        self.assertEqual('idle', self.host.collect(self.loop)['status'])
+        for cmd in [('agent', 'send'), ('orchestration', 'send'), ('terminal', 'close')]:
+            self.assertEqual(1, sum(a[:2] == cmd for a in self.call.calls))
+
+    def test_recovered_handoff_uses_actual_mail_id_in_goal(self):
+        self.call.lost = True
+        with self.assertRaises(OSError):
+            self.host.start('demo')
+        self.call.mails[0]['id'] = 'msg_recovered'
+        recovered = Host(self.root, self.root, self.call)
+        recovered.collect(launch=True)
+        self.assertIn('reply --id msg_recovered ', self.call.goal)
+        self.assertEqual(self.call.goal, recovered.current()['goal'])
 
     def test_goal_holds_lane_until_turn_and_receipt_match(self):
         self.host.start('demo')

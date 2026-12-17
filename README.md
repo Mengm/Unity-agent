@@ -29,7 +29,7 @@
 
 ## JNPM V2.3 · 单 Orca Claude Bot（试点）
 
-[方案 B+](docs/design/jnpm-goal-b-plus.md)：新单只投递一次原生 `/goal`。协调官先核单，由 `unity_goal_setter` 从材料中拟定专属目标和验收条件，再在原 Chat 采用并逐项交付。已有 V2.2 原生目标原样续接。
+按[方案 B+](docs/design/jnpm-goal-b-plus.md)，新单只投递一次原生 `/goal`。协调官先核单，由 `unity_goal_setter` 拟定目标和验收条件。完整目标和逐项证据留在原会话的详细记录里，聊天中直接说发现、影响和下一步。已有 V2.2 原生目标原样续接。
 
 调查可直接使用原件，按证据选择工具。引擎自测和独立复测可使用 [unity-engine-test](.agents/skills/unity-engine-test/SKILL.md)。[本地会话统计](docs/skill-usage.md)用于核实实际调用与重复读取，独立于工单收件协议。
 
