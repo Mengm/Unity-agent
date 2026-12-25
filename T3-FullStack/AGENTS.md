@@ -2,11 +2,13 @@
 
 先解析本目录中所需联接的实际目标。联接缺失或失效时报告入口，不套用其他检出路径。
 
-| 入口 | 用途 |
-| --- | --- |
-| `jnunity` | Unity 引擎源码（Git） |
-| `jnunity-packages` | UPM 包源码（Git） |
-| `Project-T3` | T3 游戏项目（Perforce），Unity 工程在 `client` 下 |
+| 入口 | 用途 | T3 基线分支及 MR 目标分支 |
+| --- | --- | --- |
+| `jnunity` | Unity 引擎源码（Git） | `T3/unity-2022.3.67f1` |
+| `jnunity-packages` | UPM 包源码（Git） | `mainline` |
+| `Project-T3` | T3 游戏项目（Perforce），Unity 工程在 `client` 下 | 不适用 |
+
+获授权创建 MR 时，逐仓核对源分支和目标分支。源分支用本次改动所在的开发分支，目标分支按上表显式指定。创建后核对 MR 实际指向的仓库和目标分支。
 
 只进入当前任务涉及的仓库。T3 沿用现有 P4 工作区，不主动读取 `Project-T3/AGENTS.md`。引擎和 Packages 按各自的 AGENTS.md 执行。已注入的指令继续生效。
 
