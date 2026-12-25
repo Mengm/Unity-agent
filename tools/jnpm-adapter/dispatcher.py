@@ -20,6 +20,8 @@ if __name__ == '__main__':
         print(json.dumps(output, ensure_ascii=False, indent=2))
         if output.get('timed_out'):
             raise SystemExit(3)
+    except KeyboardInterrupt:
+        raise SystemExit(130) from None
     except (OSError, sqlite3.Error, KeyError, TypeError, ValueError, OverflowError,
             RuntimeError, subprocess.SubprocessError) as exc:
         raise SystemExit(f'Dispatcher stopped: {exc}') from exc

@@ -9,9 +9,11 @@ from concurrent.futures import ThreadPoolExecutor
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from adapter import transaction
 from claude import Loop
-from orca_host import BOT, Host, identify, await_final, RESULTS
+from orca_host import BOT, Host, identify, await_final, RESULTS, resolve_continuously, dispatcher_lock
 from unittest.mock import patch
 from test_preview import issue
+from orca_host import read_for_dispatch
+from preview import JNPMNetworkError
 import dispatcher
 
 
@@ -30,6 +32,7 @@ class LocalOrca:
         self.entries = []
         self.lost_goal = False
         self.goal_turn = 'own'
+        self.goal_outcome = 'success'
         self.wait_status = 'done'
         self.lost = False
 
@@ -78,8 +81,10 @@ class LocalOrca:
             return dict(status='accepted', receipt=dict(kind='chat', orcaSessionId=self.chats[-1]['id'],
                         requestId='request-1', delivery='admitted_queued'))
         if cmd == ('agent', 'wait'):
+            if args[2] == 'end-request':
+                return self.end_turn
             assert args[2] == 'request-1'
-            return dict(status=self.wait_status, turn=self.goal_turn, outcome='success',
+            return dict(status=self.wait_status, turn=self.goal_turn, outcome=self.goal_outcome,
                         orcaSessionId=self.chats[-1]['id'], requestId=args[2])
         if cmd == ('agent','read'):
             return dict(orcaSessionId=self.chats[-1]['id'],agent='claude',kind='chat',state=self.state,entries=self.entries)
@@ -141,7 +146,7 @@ class HostedTests(unittest.TestCase):
     def test_plan_and_resolve_are_the_only_dispatch_modes(self):
         with patch('sys.stderr'), patch('orca_host.workspace') as workspace:
             for args in (['demo'], ['once', '--issue', '80001'], ['run', '--limit', '1'],
-                         ['serve', '--limit', '1'], ['plan'], ['resolve'], ['resolve', '--issue', '0'],
+                         ['serve', '--limit', '1'], ['plan'], ['plan', '--issue', '0'], ['resolve', '--issue', '0'],
                          ['plan', '--issue', '80001', '--limit', '2'],
                          ['resolve', '--issue', '80001', '--interval', '10'],
                          ['resolve', '--issue', '80001', '--bugfix-from-investigation', '1']):
@@ -172,6 +177,114 @@ class HostedTests(unittest.TestCase):
                 self.assertFalse(status['occupied'])
                 self.assertEqual(result['receipt'], status['receipt'])
         self.assertEqual(3, len(self.call.chats))
+
+    def test_default_resolve_refreshes_priority_then_polls_every_five_minutes(self):
+        self.rows = [issue(80001, 3), issue(80002, None)]
+        def new_high_priority():
+            self.rows.append(issue(80003, 3))
+            self.call.reply('unresolved')
+        self.call.outcomes = [new_high_priority, 'verified', 'cancelled', 'rejected']
+        sleeps = []
+        def idle(seconds):
+            self.assertIsNone(self.call.terminal)
+            self.assertEqual(300, seconds)
+            sleeps.append(seconds)
+            if len(sleeps) == 2:
+                self.rows.append(issue(80004, 3))
+            if len(sleeps) == 3:
+                raise KeyboardInterrupt
+        with (patch('orca_host.workspace', return_value=self.root),
+              patch('orca_host.Path.home', return_value=self.root),
+              patch('orca_host.shutil.which', return_value='orca'),
+              patch('orca_host.LocalCLI', return_value=self.call),
+              patch('orca_host.readonly_call', side_effect=lambda argv, workspace: self.query(argv)),
+              patch('orca_host.time.sleep', side_effect=idle),
+              patch('sys.stderr'), self.assertRaises(KeyboardInterrupt)):
+            dispatcher.main(['bot', 'resolve', '--bot', BOT])
+        sent = [a[3] for a in self.call.calls if a[:2] == ('agent', 'send')]
+        self.assertEqual(4, len(sent))
+        for goal, ticket in zip(sent, [80001, 80003, 80002, 80004]):
+            self.assertIn('[resolve]', goal)
+            self.assertIn(f'T3 #{ticket} ', goal)
+        transitions = [a[:2] for a in self.call.calls if a[:2] in (('terminal','close'), ('orchestration','send'))]
+        self.assertEqual([('orchestration','send'), ('terminal','close')]*4, transitions)
+        self.assertEqual([300]*3, sleeps)
+        with dispatcher_lock(self.root / '.unity-agent/jnpm-loop'):
+            pass  # Ctrl+C released the receiver lock.
+
+    def test_explicit_termination_after_failed_goal_requires_same_chat_and_unresolved(self):
+        run = self.host.start('resolve', self.loop, 80001)
+        self.call.goal_outcome = 'failure'
+        self.call.reply('verified')
+        def finish():
+            return self.host.collect(self.loop, expected_tag=run['tag'], termination_request='end-request')
+        with self.assertRaisesRegex(ValueError, 'unverified Goal'):
+            finish()
+        self.call.mails.pop()
+        self.call.reply('unresolved')
+        with self.assertRaisesRegex(ValueError, 'unverified Goal'):
+            self.host.collect(self.loop)
+        valid = dict(orcaSessionId=run['chat'], requestId='end-request', status='done', turn='own', outcome='success')
+        for invalid in [dict(orcaSessionId='other'), dict(requestId='other'), dict(turn='shared'),
+                        dict(status='timed_out'), dict(outcome='failure')]:
+            self.call.end_turn = dict(valid, **invalid)
+            with self.assertRaisesRegex(ValueError, 'unverified termination'):
+                finish()
+            self.assertTrue(self.host.status()['occupied'])
+        self.call.end_turn = valid
+        self.assertEqual('unresolved', finish()['receipt']['result'])
+        self.assertFalse(self.host.status()['occupied'])
+        with transaction(self.host.path) as db:
+            archived = json.loads(db.execute('SELECT data FROM handoffs').fetchone()[0])
+        self.assertEqual('request-1', archived['goal_request'])
+        self.assertEqual('end-request', archived['termination_request'])
+
+    def test_continuous_resume_does_not_relaunch_or_skip_inflight_repair(self):
+        first = self.host.start('resolve', self.loop, 80001)
+        self.call.outcomes = ['blocked', 'unresolved', 'verified']
+        events = []
+        with patch('orca_host.time.sleep', side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+            resolve_continuously(self.host, self.loop, None, events.append)
+        self.assertEqual(first, events[0])
+        self.assertEqual(['running', 'done', 'running', 'done', 'idle'], [e['status'] for e in events])
+        self.assertEqual([80001, 80002], [e['issue'] for e in events if e['status'] == 'done'])
+        self.assertEqual(2, len(self.call.chats))
+
+    def test_continuous_never_takes_over_plan_or_skips_timeout(self):
+        self.host.start('plan', self.loop, 80001)
+        with self.assertRaisesRegex(ValueError, 'another mode'):
+            resolve_continuously(self.host, self.loop, None, lambda _: None)
+        self.call.reply('planned')
+        self.host.collect(self.loop)
+        self.rows.append(issue(80003, 3))
+        with patch('orca_host.time.monotonic', side_effect=[0, 10]):
+            result = resolve_continuously(self.host, self.loop, 5, lambda _: None)
+        self.assertTrue(result['timed_out'])
+        self.assertTrue(self.host.status()['occupied'])
+        self.assertEqual(80002, result['issue'])
+        self.assertEqual(2, len(self.call.chats))
+
+    def test_continuous_retries_only_network_reads(self):
+        events = []
+        request = ['call', 'getCurrentUser']
+        with (patch('orca_host.readonly_call', side_effect=[JNPMNetworkError(), self.query(request),
+                                                            JNPMNetworkError(), ValueError('bad auth')]),
+              patch('orca_host.time.sleep') as sleep):
+            self.assertEqual(self.query(request), read_for_dispatch(request, self.root, True, events.append))
+            with self.assertRaises(JNPMNetworkError):
+                read_for_dispatch(request, self.root, False, events.append)
+            with self.assertRaisesRegex(ValueError, 'bad auth'):
+                read_for_dispatch(request, self.root, True, events.append)
+            sleep.assert_called_once_with(300)
+        self.assertEqual([dict(status='jnpm_unavailable', retry_in_seconds=300)], events)
+
+    def test_dispatcher_lock_rejects_second_receiver_without_blocking_status(self):
+        with dispatcher_lock(self.root):
+            with self.assertRaisesRegex(ValueError, 'already running'), dispatcher_lock(self.root):
+                self.fail('two receivers')
+            self.assertEqual('idle', self.host.status()['status'])
+        with dispatcher_lock(self.root):
+            self.assertFalse(self.host.current())
 
     def test_unconfirmed_root_cause_releases_lane_without_another_scan(self):
         first = self.host.start('resolve', self.loop, 80001)

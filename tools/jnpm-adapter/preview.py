@@ -12,6 +12,10 @@ ORDER = ("立刻", "紧急", "高", "普通", "低")
 READS = {"getCurrentUser", "getIssuePriorities", "searchIssues"}
 
 
+class JNPMNetworkError(ValueError):
+    """A failed read that can be retried without sending a ticket."""
+
+
 def readonly_call(argv, *, workspace=None):
     if (len(argv) < 2 or argv[0] != "call" or argv[1] not in READS
             or (argv[1] == "searchIssues" and (len(argv) != 4 or argv[2] != "--args-json"))
@@ -26,6 +30,8 @@ def _project_call(workspace, argv):
         raise ValueError(f"Missing Unity-agent JNPM CLI: {JNPM_CLI}")
     result = subprocess.run([sys.executable, "-B", "-X", "utf8", str(JNPM_CLI), *argv],
                             cwd=project, stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8", timeout=50)
+    if result.returncode == 4:
+        raise JNPMNetworkError(f"JNPM {argv[1]} network error")
     if result.returncode == 3:
         raise ValueError(f"JNPM {argv[1]} AUTH_OR_CONFIG_ERROR: check Unity-agent jnpm.py credentials status")
     if result.returncode:

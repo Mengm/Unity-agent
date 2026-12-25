@@ -1,9 +1,11 @@
-"""Single local Orca Claude Bot. One existing workspace, one open handoff, no implicit retries."""
+"""Single local Orca Claude Bot. One existing workspace, one open handoff, no implicit resends."""
 import argparse
+from contextlib import closing, contextmanager
 import json
 import os
 from pathlib import Path
 import shutil
+import sqlite3
 import subprocess
 import sys
 import time
@@ -12,12 +14,13 @@ from urllib.parse import urlsplit
 
 from adapter import number, transaction
 from claude import Loop, workspace
-from preview import JNPM_CLI, readonly_call
+from preview import JNPM_CLI, JNPMNetworkError, readonly_call
 
 RULES = Path(__file__).resolve().parent / 'protocol/orca-host.md'
 PREFIX = 'orca_session_id:'
 BOT = 'Unity工程协调官'
 PROTOCOL = '2.4'
+IDLE_SECONDS = 300
 HANDOFF_REF = '--id {handoff_message_id}'
 # Bound older tasks retain their original Goal, approval scope and receipt format.
 GOAL_PROTOCOLS = ('2.2', '2.3', PROTOCOL)
@@ -215,13 +218,21 @@ class Host:
     def start(self, mode, loop, issue):
         if mode not in SUCCESS or loop.root != self.root:
             raise ValueError('invalid task or workspace')
-        number(issue)
+        if mode != 'resolve' or issue is not None:
+            number(issue)
         if self.current():
             raise ValueError('workspace occupied; collect existing handoff first')
         bot = identify(self.call, self.name, self.root)
-        row = next((j for j in loop.scan()['pending'] if j['issue'] == issue), None)
-        if not row:
-            raise ValueError('requested issue not pending')
+        pending = loop.scan()['pending']
+        if issue is None:
+            if not pending:
+                return {'status': 'idle', 'retry_in_seconds': IDLE_SECONDS}
+            row = pending[0]
+            issue = row['issue']
+        else:
+            row = next((j for j in pending if j['issue'] == issue), None)
+            if not row:
+                raise ValueError('requested issue not pending')
         job = dict(issue=issue, key=row['key'], generation=row['generation'],
                    reverts=row['revertTimes'], owner=loop.owner)
         # The lane and the queue claim commit together, before any external action.
@@ -268,7 +279,7 @@ class Host:
         run.update(goal_request=receipt['requestId'], status='running')
         self.save(run)
 
-    def collect(self, loop=None, *, expected_tag=None, launch=False):
+    def collect(self, loop=None, *, expected_tag=None, launch=False, termination_request=None):
         run = self.current()
         if expected_tag and (not run or run['tag'] != expected_tag):
             raise ValueError('another collector changed the lane')
@@ -330,7 +341,18 @@ class Host:
                     raise ValueError('wrong Goal turn or Chat')
                 if turn.get('status') == 'timed_out':
                     return view(run)
-                if (turn.get('status'), turn.get('turn'), turn.get('outcome')) != ('done', 'own', 'success'):
+                outcome = (turn.get('status'), turn.get('turn'), turn.get('outcome'))
+                if (outcome == ('done', 'own', 'failure') and termination_request and expected_tag
+                        and run['mode'] == 'resolve' and final['result'] == 'unresolved'):
+                    # A paused Goal may have failed before the owner explicitly ended the
+                    # investigation in a later turn. Keep both request IDs for the audit.
+                    ended = self.call('agent', 'wait', termination_request, '--timeout', '1')
+                    if (ended.get('requestId'), ended.get('orcaSessionId'), ended.get('status'),
+                            ended.get('turn'), ended.get('outcome')) != (
+                            termination_request, run['chat'], 'done', 'own', 'success'):
+                        raise ValueError('unverified termination turn; keep workspace occupied')
+                    run['termination_request'] = termination_request
+                elif outcome != ('done', 'own', 'success'):
                     raise ValueError('unverified Goal turn; keep workspace occupied')
             elif not run.get('goal_reconciled'):
                 raise ValueError('missing Goal delivery')
@@ -398,20 +420,65 @@ def await_final(host, loop, result, timeout=None, notify=None):
     return result
 
 
+@contextmanager
+def dispatcher_lock(directory):
+    """One local receiver, including while the queue is empty. Never lock the job databases."""
+    with closing(sqlite3.connect(directory / 'dispatcher-lock.sqlite', timeout=0)) as lock:
+        try:
+            lock.execute('BEGIN IMMEDIATE')
+        except sqlite3.OperationalError as exc:
+            if exc.sqlite_errorcode != sqlite3.SQLITE_BUSY:
+                raise
+            raise ValueError('dispatcher already running; use bot status') from exc
+        yield
+
+
+def read_for_dispatch(argv, workspace, continuous, notify):
+    # Only retry the read-only JNPM CLI. Never repeat an uncertain Orca send.
+    while True:
+        try:
+            return readonly_call(argv, workspace=workspace)
+        except (JNPMNetworkError, subprocess.TimeoutExpired):
+            if not continuous:
+                raise
+            notify(dict(status='jnpm_unavailable', retry_in_seconds=IDLE_SECONDS))
+            time.sleep(IDLE_SECONDS)
+
+
+def resolve_continuously(host, loop, timeout, notify):
+    """Resume a bound repair or claim the latest head. Only settlement permits another send."""
+    run = host.current()
+    if run and run['mode'] != 'resolve':
+        raise ValueError('workspace occupied by another mode; use bot wait')
+    while True:
+        if run:
+            result = host.collect(loop, expected_tag=run['tag'], launch=True)
+            run = None
+        else:
+            result = host.start('resolve', loop, None)
+        if result['status'] == 'idle':
+            notify(result)
+            time.sleep(IDLE_SECONDS)
+            continue
+        final = await_final(host, loop, result, timeout, notify)
+        if final['status'] != 'done':
+            return final
+        notify(final)
+
+
 def main(argv):
     parser = argparse.ArgumentParser(prog='dispatcher.py bot', allow_abbrev=False)
     parser.add_argument('action', choices=['check', *SUCCESS, 'collect', 'wait', 'status'])
     parser.add_argument('--timeout', type=int, help='optional wait in seconds, default unlimited')
     parser.add_argument('--bot', default=os.environ.get('JNPM_ORCA_BOT'))
-    parser.add_argument('--issue', type=int)
+    parser.add_argument('--issue', type=int, help='required for plan; omit for continuous resolve (5 min idle poll)')
     args = parser.parse_args(argv)
     if args.timeout is not None:
         number(args.timeout)
-    if args.action in SUCCESS:
-        if args.issue is None or args.issue < 1:
-            parser.error('plan and resolve require a positive --issue')
-    elif args.issue is not None:
-        parser.error('only plan and resolve take --issue')
+    if args.action == 'plan' and args.issue is None:
+        parser.error('plan requires --issue')
+    if args.issue is not None and (args.action not in SUCCESS or args.issue < 1):
+        parser.error('only plan and resolve take a positive --issue')
     root = workspace()
     directory = Path.home() / '.unity-agent/jnpm-loop'
     exe = os.environ.get('ORCA_CLI_COMMAND') or shutil.which('orca-dev' if os.environ.get('ORCA_DEV_REPO_ROOT') else 'orca')
@@ -430,16 +497,21 @@ def main(argv):
         import sys
         print(json.dumps(result, ensure_ascii=False), file=sys.stderr, flush=True)
 
-    recovering = args.action in ('collect', 'wait')
-    if recovering and not run:
-        return {'status': 'idle'}
-    if not recovering and run:
-        raise ValueError('workspace occupied; use bot wait to continue collecting')
-    loop = Loop(directory, root, lambda argv: readonly_call(argv, workspace=root))
-    if recovering:
-        result = host.collect(loop, expected_tag=run['tag'], launch=args.action == 'wait')
-        if args.action == 'collect':
-            return result
-    else:
-        result = host.start(args.action, loop, args.issue)
-    return await_final(host, loop, result, args.timeout, notify)
+    with dispatcher_lock(directory):
+        run = host.current()
+        continuous = args.action == 'resolve' and args.issue is None
+        recovering = args.action in ('collect', 'wait')
+        if recovering and not run:
+            return {'status': 'idle'}
+        if run and not (recovering or continuous):
+            raise ValueError('workspace occupied; use bot wait to continue collecting')
+        loop = Loop(directory, root, lambda argv: read_for_dispatch(argv, root, continuous, notify))
+        if continuous:
+            return resolve_continuously(host, loop, args.timeout, notify)
+        if recovering:
+            result = host.collect(loop, expected_tag=run['tag'], launch=args.action == 'wait')
+            if args.action == 'collect':
+                return result
+        else:
+            result = host.start(args.action, loop, args.issue)
+        return await_final(host, loop, result, args.timeout, notify)

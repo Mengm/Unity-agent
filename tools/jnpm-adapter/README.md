@@ -1,4 +1,4 @@
-# JNPM 单工单执行
+# JNPM 工单调度
 
 ## V2.4 单工作区、单 Claude Bot、每单独立 Chat
 
@@ -8,19 +8,20 @@
 
 ### 派单
 
-仅有两种工单模式，均须指定待派单号。先在新 Chat 核对 `unity_goal_setter`、独立评审和测试角色可用。每次只处理一张，不自动取队首或启动批次。
+先在新 Chat 核对 `unity_goal_setter`、独立评审和测试角色可用。双击仓库根目录的 [jnpm-resolve.bat](../../jnpm-resolve.bat) 即可启动持续调度，等同于运行 `.\jnpm-local.cmd resolve`。保持窗口打开，按 Ctrl+C 停止调度。已有调度器运行时，重复双击只会提示并退出。每次扫描当前账号的待修复队列，按优先级和入队顺序领取一单。收到有效结束回执、核实会话结束并回收工作区后立即重新扫描。队列为空时等 300 秒再查，直到主动停止。
 
 ```powershell
 $d = 'tools/jnpm-adapter/dispatcher.py'
 python -B -X utf8 $d bot check                  # 核对本机 Bot 和已有工作区
 python -B -X utf8 $d bot plan --issue <ID>      # 只读方案，真人确认后结束
-python -B -X utf8 $d bot resolve --issue <ID>   # 自动调查，确认后修复、验证并创建草稿 MR
+python -B -X utf8 $d bot resolve                # 持续串行领取，空闲每 5 分钟扫描
+python -B -X utf8 $d bot resolve --issue <ID>   # 只处理指定单，结算后退出
 python -B -X utf8 $d bot status                 # occupied 表示仍占用
 python -B -X utf8 $d bot wait                   # 收件进程退出后续接原单
 python -B -X utf8 $d bot collect                # 仅对账一次，不启动目标
 ```
 
-在仓库根目录也可用 `.\jnpm-local.cmd plan --issue <ID>` 或 `.\jnpm-local.cmd resolve --issue <ID>`。同一轮只选一种模式，已结算轮次不会重复派发。
+在仓库根目录也可用 `.\jnpm-local.cmd plan --issue <ID>` 或 `.\jnpm-local.cmd resolve --issue <ID>`。两条带单号的命令均只处理指定单。同一轮只选一种模式，已结算轮次不会重复派发。
 
 - **plan** 仅调查和验证方案。独立复核后在对应 Chat 用 `AskUserQuestion` 请本人确认。等待期间占用工作区，确认后返回 `planned`，不得实施。
 - **resolve** 允许按单取证、安装、启动、复现、构建和测试。无法确认问题或根因时给出已查证据和缺口，直接返回 `done / unresolved`，不等补证、不改工程。确认当前缺陷和根因后直接修复，不需要真人审批。同一候选通过独立评审和必测后，在专用 Git 分支提交、推送并创建草稿 MR。逐仓核实目标和源提交后返回 `verified` 和 `mrs` 链接列表。P4 修改只保留在本单待提交 changelist。仅涉及 P4、验收不通过或 MR 无法交付时如实记录缺口，以 `unresolved` 结束。不合入、发布、部署、提交 P4 或回写工单。
@@ -36,7 +37,9 @@ python -B -X utf8 $d bot collect                # 仅对账一次，不启动目
 ### 派发与恢复
 
 - Python 对外只区分待派 `pending`、在途 `running`、已结算 `done`。无记录时 `bot status` 返回 `idle`。占用和派发、回收中的内部检查点用于故障恢复。方案、权限、等待材料和后台任务留在原 Chat。
-- 默认在当前进程用 `--peek --wait` 等待结束，不设 1800 秒上限。可用 `--timeout 秒数` 限制每单等待，超时退出 3，原任务和占用保留。重启后用 `bot wait` 接回原单，`bot collect` 只核对一次。不要同时启动多个收件器。
+- 默认在当前进程用 `--peek --wait` 等待结束，不设 1800 秒上限。可用 `--timeout 秒数` 限制每单等待，超时退出 3，原任务和占用保留。只接回原单用 `bot wait`，`bot collect` 只核对一次。
+- 按 Ctrl+C 停止前台调度，不取消已发出的任务。重启 `bot resolve` 会先接回同一工作区和账号的在途修复，结算后继续取单，不能接管 `plan`。持续调度期间独占本机收件器，空闲时也拒绝第二个收件器。可随时用 `bot status` 查看工单记录。
+- 持续调度时 JNPM 只读请求遇到网络错误或超时，等待 300 秒后重试。鉴权错误、身份变化或投递不明时退出并保留现场。不会自动重发 Orca 消息。
 - V2.4 `resolve` 的 `unresolved` 是有效终态。完成下述核实后直接归档并释放工作区，下一次派单再全量扫描。超时、静默和缺少回执均不可冒充调查结束。
 - 全部工作结束后，协调官先给一次中文结论，再向原 handoff 回复一次带标记的 `done`。原生目标只以该回执送达为结束条件，原消息 ID 对应的回执命令成功返回新消息 ID 即可。发送结果不明只查原线程。`NO_REPLY` 仅用于静默收尾，无需再等一轮来验证。收件器仍须核实绑定、结束通知及原会话结束，有请求 ID 时用 `agent wait` 核对同一 Chat 和请求的独立成功回合。专用终端回收后才归档摘要并释放工作区。静默、回合结束或等待用户均不能代替回执。
 

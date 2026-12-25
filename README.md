@@ -35,6 +35,6 @@
 
 1. 在 Orca 登记现有 [T3-FullStack 工作区](T3-FullStack/AGENTS.md)，在本机创建一个 Claude Code Bot，身份使用 [Unity工程协调官](bots/claude/unity_coordinator.md)。若名称不同，设置 `JNPM_ORCA_BOT`。
 2. 按上面的命令预览、安装和检查，在新 Chat 核实 `/find-local-skill` 和自定义角色。按 [JNPM Adapter](tools/jnpm-adapter/README.md) 核对本机 Bot 身份及工作区。
-3. 每单独立 Chat，串行使用同一工作区。`bot plan --issue <ID>` 只读拟案，真人确认后结束。`bot resolve --issue <ID>` 无须真人审批，确认缺陷和根因后自动修复，同一候选通过独立评审与必测后提交、推送并创建草稿 MR。无法确认根因时记录缺口，按 `unresolved` 结束并释放工作区。收件中断用 `bot wait` 接回原单，不重新派发。
+3. 每单独立 Chat，串行使用同一工作区。`bot plan --issue <ID>` 只读拟案，真人确认后结束。`bot resolve` 持续按优先级取单，结算后立即重新扫描，空队列每 5 分钟扫描一次。加 `--issue <ID>` 只处理指定单。`resolve` 无须真人审批，确认缺陷和根因后自动修复，同一候选通过独立评审与必测后提交、推送并创建草稿 MR。无法确认根因时记录缺口，按 `unresolved` 结束并释放工作区。收件中断后重启 `bot resolve` 可续接原修复并继续取单，`bot wait` 仅接回原单。
 
 [进度与验收](docs/jnpm-loop-progress.md)记录原生目标的验证范围和专用 Bot 的待验收项。
