@@ -27,14 +27,14 @@
 
 安装后新开 Claude Code 会话，用 `/agents` 核对 `unity_*` 角色。仓库更新后无需复制文件；移动仓库后需重新核对联接。需要其他客户端或共享技能时，参见[四端安装与检查](.agents/skills/README.md#four-clients)。
 
-## JNPM V2.3 · 单 Orca Claude Bot（试点）
+## JNPM V2.4 · 单 Orca Claude Bot（试点）
 
-按[方案 B+](docs/design/jnpm-goal-b-plus.md)，新单只投递一次原生 `/goal`。协调官先核单，由 `unity_goal_setter` 拟定目标和验收条件。完整目标和逐项证据留在原会话的详细记录里，聊天中直接说发现、影响和下一步。已有 V2.2 原生目标原样续接。
+按[方案 B+](docs/design/jnpm-goal-b-plus.md)，新单只投递一次原生 `/goal`。协调官先核单，由 `unity_goal_setter` 拟定目标和验收条件。完整目标和逐项证据留在原会话的详细记录里，聊天中直接说发现、影响和下一步。已有 V2.2、V2.3 的方案和修复任务沿用原授权。
 
 调查可直接使用原件，按证据选择工具。引擎自测和独立复测可使用 [unity-engine-test](.agents/skills/unity-engine-test/SKILL.md)。[本地会话统计](docs/skill-usage.md)用于核实实际调用与重复读取，独立于工单收件协议。
 
 1. 在 Orca 登记现有 [T3-FullStack 工作区](T3-FullStack/AGENTS.md)，在本机创建一个 Claude Code Bot，身份使用 [Unity工程协调官](bots/claude/unity_coordinator.md)。若名称不同，设置 `JNPM_ORCA_BOT`。
-2. 按上面的命令预览、安装和检查，在新 Chat 核实 `/find-local-skill` 和自定义角色。再按 [JNPM Adapter](tools/jnpm-adapter/README.md) 运行 `bot demo` 验证原生子代理、真人问答和双通道交付。
-3. 每单独立 Chat，串行使用同一工作区。`bot once` 只调查，`bot plan` 只确认方案，`bot resolve` 才允许在原 Chat 真人批准本版方案后实施。Claude Code 在原 Chat 自主补证、处理审批与返工，报告后只回一次 `done`。Python 等待结束并串行结算，收件中断用 `bot wait` 接回原单，不重新派发。
+2. 按上面的命令预览、安装和检查，在新 Chat 核实 `/find-local-skill` 和自定义角色。按 [JNPM Adapter](tools/jnpm-adapter/README.md) 核对本机 Bot 身份及工作区。
+3. 每单独立 Chat，串行使用同一工作区。`bot plan --issue <ID>` 只读拟案，真人确认后结束。`bot resolve --issue <ID>` 无须真人审批，确认缺陷和根因后自动修复，同一候选通过独立评审与必测后提交、推送并创建草稿 MR。无法确认根因时记录缺口，按 `unresolved` 结束并释放工作区。收件中断用 `bot wait` 接回原单，不重新派发。
 
 [进度与验收](docs/jnpm-loop-progress.md)记录原生目标的验证范围和专用 Bot 的待验收项。

@@ -8,6 +8,7 @@ import subprocess
 import sys
 import time
 import uuid
+from urllib.parse import urlsplit
 
 from adapter import number, transaction
 from claude import Loop, workspace
@@ -16,11 +17,13 @@ from preview import JNPM_CLI, readonly_call
 RULES = Path(__file__).resolve().parent / 'protocol/orca-host.md'
 PREFIX = 'orca_session_id:'
 BOT = 'Unity工程协调官'
-PROTOCOL = '2.3'
+PROTOCOL = '2.4'
 HANDOFF_REF = '--id {handoff_message_id}'
-# V2.2 already has a native Goal. Recover it verbatim; only new handoffs use B+.
-GOAL_PROTOCOLS = ('2.2', PROTOCOL)
-RESULTS = {'investigated', 'planned', 'verified', 'rejected', 'cancelled', 'unresolved'}
+# Bound older tasks retain their original Goal, approval scope and receipt format.
+GOAL_PROTOCOLS = ('2.2', '2.3', PROTOCOL)
+SUCCESS = {'plan': 'planned', 'resolve': 'verified'}
+TERMINATIONS = {'rejected', 'cancelled', 'unresolved'}
+RESULTS = set(SUCCESS.values()) | TERMINATIONS
 
 
 class LocalCLI:
@@ -81,28 +84,25 @@ def delivery_condition():
 
 
 def handoff(root, job, mode, marker):
-    if mode == 'demo':
-        goal = ('演练：每页10项，20项按整除加一算成3页。仅将虚构题面和限制交给制定员。'
-                '独立核算、复核后展示方案，真人批准后报告正确页数。不查真实工单、项目或外部资料，不改文件。')
-    else:
-        goals = {
-            'once': '只读调查根因，交付因果依据、反证和未确认项，不申请实施。',
-            'plan': ('只读方案验证。核查文档、Git 历史和目标版本覆盖，独立复核后仅请真人确认方案。'
-                     '禁止实施、构建、复现、回写和外发。'),
-            'resolve': ('修复测试。可直接调查、读构建日志、下载同版辅助文件和包体、解压、安装、启动、复现及测试，'
-                        '允许不改动工程文件的本地构建。修改工程前先独立评审方案并在本 Chat 取得本版真人批准。'
-                        '提交或推送、发布或部署、关闭工单各需单独明确批准。'),
-        }
-        goal = (f"仅处理 T3 #{job['issue']} 第 {job['generation']} 轮，项目5029、类型19、待修复14、"
-                f"指派人ID {job['owner']}、退回 {job['reverts']} 次。{goals[mode]}"
-                f'用 "{sys.executable}" -B -X utf8 "{JNPM_CLI}" call 静默核单，'
-                f'按 "{(JNPM_CLI.parents[1] / "SKILL.md").as_posix()}" 只读核对字段、正文和必要评论。')
-    if job and job.get('from_investigation'):
-        goal += (f'从第 {job["from_investigation"]} 轮调查转修复，复核原件、事故版本和当前基线。原调查不授权实施。')
+    goals = {
+        'plan': ('只读方案验证。核查文档、Git 历史和目标版本覆盖，独立复核后仅请真人确认方案。'
+                 '禁止实施、构建、复现、回写和外发。'),
+        'resolve': ('授权本单取证、读构建日志、下载同版辅助文件和包体、解压、安装、启动、复现、构建和测试。'
+                    '确认当前缺陷和根因后直接修复，不等待真人审批。独立评审和必测须通过同一候选。'
+                    '授权在本单专用 Git 分支提交、推送并创建草稿 MR，核实目标和提交后以 verified 回传 mrs 链接。'
+                    '无法确认问题或根因时直接结束调查，说明证据和缺口，回复 done / unresolved，不等补证，不改工程。'
+                    '禁止合入、发布、部署、P4 提交和工单回写。'),
+    }
+    goal = (f"仅处理 T3 #{job['issue']} 第 {job['generation']} 轮，项目5029、类型19、待修复14、"
+            f"指派人ID {job['owner']}、退回 {job['reverts']} 次。{goals[mode]}"
+            f'用 "{sys.executable}" -B -X utf8 "{JNPM_CLI}" call 静默核单，'
+            f'按 "{(JNPM_CLI.parents[1] / "SKILL.md").as_posix()}" 只读核对字段、正文和必要评论。')
+    missing = ('无有效提案时只读说明缺口并以 unresolved 结束。' if mode == 'resolve'
+               else '无有效提案时保持只读，说明阻塞。')
     return (f'/goal JNPM V{PROTOCOL} [{mode}] {delivery_condition()}'
             f'执行要求：仅在本 Chat 处理，唯一工作区 {root.as_posix()}。先读并遵守 {RULES.as_posix()}。'
             f'{goal}第一句直接说准备查什么。'
-            '执行前须委托只读原生子代理 unity_goal_setter 拟定目标。无有效提案时保持只读，说明阻塞，不得代拟。'
+            f'执行前须委托只读原生子代理 unity_goal_setter 拟定目标。不得代拟。{missing}'
             '核实后将 Task Goal v1 和判据（AC1 起）存入内部记录，按最新版逐项留证。'
             '按协议验收或明确终止后先给用户一次结论，'
             f'仅向原 handoff 回复一次 done，前缀为 {marker}。结果不明只查原线程，不重发。')
@@ -144,15 +144,32 @@ def completion(rows, run):
             if final:
                 raise ValueError('activity after final receipt')
             continue  # Historical messages never change scheduling or authorize work.
-        if state != 'done' or set(data) != {'status', 'result', 'summary'}:
+        result = data.get('result')
+        if state != 'done':
             raise ValueError('invalid completion envelope')
-        result = data['result']
-        expected = {'once': 'investigated', 'plan': 'planned', 'resolve': 'verified', 'demo': 'verified'}
-        if result not in {expected[run['mode']], 'rejected', 'cancelled', 'unresolved'}:
+        if result not in (SUCCESS[run['mode']], *TERMINATIONS):
             raise ValueError('receipt exceeds or misses goal')
+        needs_mrs = run['protocol'] == '2.4' and result == 'verified'
+        fields = {'status', 'result', 'summary'}
+        if needs_mrs:
+            fields.add('mrs')
+        if set(data) != fields:
+            raise ValueError('invalid completion envelope')
         if not isinstance(data.get('summary'), str) or not data['summary'].strip():
             raise ValueError('missing completion summary')
         receipt = dict(status='done', result=result, summary=data['summary'], message_id=msg['id'])
+        if needs_mrs:
+            links = data['mrs']
+            if not isinstance(links, list) or not links:
+                raise ValueError('missing MR links')
+            for link in links:
+                if not isinstance(link, str) or any(c.isspace() for c in link):
+                    raise ValueError('invalid MR link')
+                url = urlsplit(link)
+                if (url.scheme != 'https' or not url.hostname or not url.path.strip('/')
+                        or url.username is not None or url.query or url.fragment):
+                    raise ValueError('expected a clean HTTPS MR link')
+            receipt['mrs'] = links
         if final and receipt != final:
             raise ValueError('conflicting completion receipts')
         final = receipt
@@ -195,71 +212,30 @@ class Host:
                     (run['revision'], json.dumps(run), run['tag'], old)).rowcount:
                 raise ValueError('concurrent collection; reread status')
 
-    def _promote(self, db, loop, bot, issue, generation, revision):
-        # Only promote the exact, settled read-only attempt from the latest scan.
-        old = db.execute("""SELECT j.*, h.data FROM q.jobs j JOIN main.handoffs h ON h.tag=j.chat
-            JOIN q.scan s ON s.owner=? AND s.revision=?
-            WHERE j.issue=? AND j.generation=? AND j.current=1 AND j.state='done'
-            AND h.active IS NULL""", (loop.owner, revision, issue, generation)).fetchone()
-        if not old:
-            raise ValueError('no current completed investigation for this issue and generation')
-        archived = json.loads(old['data'])
-        expected = dict(issue=issue, key=old['key'], generation=generation, reverts=old['reverts'], owner=loop.owner)
-        saved = json.loads(old['report'])
-        valid = (archived.get('protocol') in GOAL_PROTOCOLS and archived['status'] == 'done'
-                 and archived['receipt']['result'] == 'investigated' and view(archived) == saved)
-        if (archived['mode'] != 'once' or not valid
-                or archived['bot'] != bot or archived['workspace'] != str(self.root)
-                or archived['job'] != expected or archived['tag'] != old['chat']):
-            raise ValueError('expected a matching archived investigation in this workspace')
-        job = dict(expected, generation=generation + 1, key=uuid.uuid4().hex, from_investigation=generation)
-        db.execute('UPDATE q.jobs SET current=0 WHERE id=?', (old['id'],))
-        db.execute("""INSERT INTO q.jobs(issue,reverts,generation,priority,key,state)
-                      VALUES(?,?,?,?,?,'pending')""",
-                   (issue, old['reverts'], job['generation'], old['priority'], job['key']))
-        return job
-
-    def start(self, mode, loop=None, issue=None, key=None, *, from_investigation=None):
+    def start(self, mode, loop, issue):
+        if mode not in SUCCESS or loop.root != self.root:
+            raise ValueError('invalid task or workspace')
+        number(issue)
         if self.current():
             raise ValueError('workspace occupied; collect existing handoff first')
-        if from_investigation is not None:
-            number(from_investigation)
-            number(issue)
-            if mode != 'resolve' or key is not None:
-                raise ValueError('investigation promotion requires resolve and an explicit issue')
         bot = identify(self.call, self.name, self.root)
-        job = None
-        if mode != 'demo':
-            if mode not in ('once', 'plan', 'resolve') or loop.root != self.root:
-                raise ValueError('invalid task or workspace')
-            snapshot = loop.scan()
-        if mode != 'demo' and from_investigation is None:
-            jobs = snapshot['pending']
-            job = next((j for j in jobs if issue is None or j['issue'] == issue), None)
-            if not job:
-                if issue is not None:
-                    raise ValueError('requested issue not pending')
-                return {'status': 'empty'}
-            if key and job['key'] != key:
-                raise ValueError('job generation changed')
-            job = dict(issue=job['issue'], key=job['key'], generation=job['generation'],
-                       reverts=job['revertTimes'], owner=loop.owner)
-        # The lane and the regular queue claim commit together, before any external action.
+        row = next((j for j in loop.scan()['pending'] if j['issue'] == issue), None)
+        if not row:
+            raise ValueError('requested issue not pending')
+        job = dict(issue=issue, key=row['key'], generation=row['generation'],
+                   reverts=row['revertTimes'], owner=loop.owner)
+        # The lane and the queue claim commit together, before any external action.
         with transaction(self.path) as db:
-            if mode != 'demo':
-                db.execute('ATTACH DATABASE ? AS q', (str(loop.path),))
-                if from_investigation is not None:
-                    job = self._promote(db, loop, bot, issue, from_investigation, snapshot['revision'])
-            tag = 'JNPM-' + (str(job['issue']) if job else 'DEMO') + '-' + uuid.uuid4().hex
+            db.execute('ATTACH DATABASE ? AS q', (str(loop.path),))
+            tag = f'JNPM-{issue}-{uuid.uuid4().hex}'
             run = dict(tag=tag, mode=mode, job=job, workspace=str(self.root), bot=bot, name=self.name,
                        protocol=PROTOCOL, prompt=bootstrap(self.root, mode, tag), goal=handoff(self.root, job, mode, tag),
                        chat=None, message=None,
                        revision=0, status='reserved')
-            if job:
-                if not db.execute("""UPDATE q.jobs SET state='dispatching',chat=? WHERE key=?
-                         AND current=1 AND state='pending' AND chat IS NULL""",
-                          (tag, job['key'])).rowcount:
-                    raise ValueError('ticket already claimed or withdrawn')
+            if not db.execute("""UPDATE q.jobs SET state='dispatching',chat=? WHERE key=?
+                     AND current=1 AND state='pending' AND chat IS NULL""",
+                      (tag, job['key'])).rowcount:
+                raise ValueError('ticket already claimed or withdrawn')
             db.execute('INSERT INTO handoffs VALUES(?,1,0,?)', (tag, json.dumps(run)))
         title = 'JNPM-' + tag[-12:]
         term = self.call('terminal', 'create', '--worktree', self.selector, '--title', title)['terminal']
@@ -282,7 +258,7 @@ class Host:
         run['goal'] = run['goal'].replace(HANDOFF_REF, '--id ' + run['message'])
         # Persist the uncertain-send boundary before the only external mutation.
         run['status'] = 'sending_goal'
-        self.save(run, bind_loop=loop if run['job'] else None)
+        self.save(run, bind_loop=loop)
         result = self.call('agent', 'send', PREFIX + run['chat'], run['goal'])
         receipt = result.get('receipt') or {}
         if (result.get('status') != 'accepted' or receipt.get('kind') != 'chat'
@@ -302,7 +278,9 @@ class Host:
                 identify(self.call, self.name, self.root) != run['bot']):
             raise ValueError('workspace or Bot changed')
         job = run['job']
-        if job and (not loop or loop.owner != job['owner'] or loop.root != self.root):
+        if run.get('mode') not in SUCCESS or not job:
+            raise ValueError('unsupported handoff mode; keep workspace occupied')
+        if not loop or loop.owner != job['owner'] or loop.root != self.root:
             raise ValueError('JNPM account or workspace changed')
         if run.get('protocol') not in GOAL_PROTOCOLS or not run.get('goal'):
             raise ValueError('unsupported handoff; expected a supported native Goal')
@@ -369,15 +347,17 @@ class Host:
         elif terminals.get('truncated') is not False:
             raise ValueError('cannot confirm reply terminal was closed')
         run['status'] = 'done'
-        if job:
+        # Every new dispatch scans again. An inconclusive investigation must not
+        # keep the workspace busy if the evidence service is still unavailable.
+        if not (run['protocol'] == '2.4' and run['mode'] == 'resolve'
+                and run['receipt']['result'] == 'unresolved'):
             loop.scan()
         with transaction(self.path) as db:
-            if job:
-                db.execute('ATTACH DATABASE ? AS q', (str(loop.path),))
-                if not db.execute("""UPDATE q.jobs SET state=CASE WHEN current THEN 'done' ELSE 'withdrawn' END,
-                       report=? WHERE key=? AND chat=? AND state IN ('dispatching','running')""",
-                       (json.dumps(view(run)), job['key'], run['tag'])).rowcount:
-                    raise ValueError('lost queue ownership')
+            db.execute('ATTACH DATABASE ? AS q', (str(loop.path),))
+            if not db.execute("""UPDATE q.jobs SET state=CASE WHEN current THEN 'done' ELSE 'withdrawn' END,
+                   report=? WHERE key=? AND chat=? AND state IN ('dispatching','running')""",
+                   (json.dumps(view(run)), job['key'], run['tag'])).rowcount:
+                raise ValueError('lost queue ownership')
             if not db.execute('UPDATE handoffs SET active=NULL,data=? WHERE active=1 AND tag=? AND revision=?',
                               (json.dumps(run), run['tag'], run['revision'])).rowcount:
                 raise ValueError('lost slot')
@@ -418,53 +398,20 @@ def await_final(host, loop, result, timeout=None, notify=None):
     return result
 
 
-def serial(host, loop, limit, timeout, *, live=False, interval=300, notify=None):
-    """Only settlement permits the next send. The ticket outcome belongs to the archive."""
-    if timeout is not None:
-        number(timeout)
-    number(limit)
-    number(interval)
-    jobs = [] if live else loop.scan()['pending'][:limit]
-    results = []
-    for i in range(limit if live else len(jobs)):
-        if live:
-            while not (pending := loop.scan()['pending']):
-                time.sleep(interval)
-            job = pending[0]
-        else:
-            job = jobs[i]
-        started = host.start('once', loop, job['issue'], job['key'])
-        result = await_final(host, loop, started, timeout, notify)
-        results.append(result)
-        if result['status'] != 'done':
-            return dict(status=result['status'], items=results, timed_out=result.get('timed_out', False))
-    return dict(status='finished', items=results)
-
-
 def main(argv):
     parser = argparse.ArgumentParser(prog='dispatcher.py bot', allow_abbrev=False)
-    parser.add_argument('action', choices=['check', 'demo', 'once', 'run', 'serve', 'plan', 'resolve', 'collect', 'wait', 'status'])
-    parser.add_argument('--limit', type=int)
-    parser.add_argument('--interval', type=int, default=300)
-    parser.add_argument('--timeout', type=int, help='optional per-job wait in seconds, default unlimited')
+    parser.add_argument('action', choices=['check', *SUCCESS, 'collect', 'wait', 'status'])
+    parser.add_argument('--timeout', type=int, help='optional wait in seconds, default unlimited')
     parser.add_argument('--bot', default=os.environ.get('JNPM_ORCA_BOT'))
     parser.add_argument('--issue', type=int)
-    parser.add_argument('--bugfix-from-investigation', type=int, metavar='GENERATION',
-                        help='resolve only: start a Bugfix round after this completed read-only generation')
     args = parser.parse_args(argv)
-    if args.bugfix_from_investigation is not None and (
-            args.action != 'resolve' or args.bugfix_from_investigation < 1):
-        parser.error('--bugfix-from-investigation requires resolve and a positive generation')
-    if (args.action in ('run', 'serve')) != (args.limit is not None):
-        parser.error('run and serve require --limit')
     if args.timeout is not None:
         number(args.timeout)
-    if args.issue is not None:
-        number(args.issue)
-        if args.action not in ('once', 'plan', 'resolve'):
-            parser.error('only once, plan and resolve take --issue')
-    if args.action in ('plan', 'resolve') and args.issue is None:
-        parser.error('plan and resolve require --issue')
+    if args.action in SUCCESS:
+        if args.issue is None or args.issue < 1:
+            parser.error('plan and resolve require a positive --issue')
+    elif args.issue is not None:
+        parser.error('only plan and resolve take --issue')
     root = workspace()
     directory = Path.home() / '.unity-agent/jnpm-loop'
     exe = os.environ.get('ORCA_CLI_COMMAND') or shutil.which('orca-dev' if os.environ.get('ORCA_DEV_REPO_ROOT') else 'orca')
@@ -488,16 +435,11 @@ def main(argv):
         return {'status': 'idle'}
     if not recovering and run:
         raise ValueError('workspace occupied; use bot wait to continue collecting')
-    loop = None
-    if args.action != 'demo' and not (recovering and not run['job']):
-        loop = Loop(directory, root, lambda argv: readonly_call(argv, workspace=root))
-    if args.action in ('run', 'serve'):
-        return serial(host, loop, args.limit, args.timeout, live=args.action == 'serve',
-                      interval=args.interval, notify=notify)
+    loop = Loop(directory, root, lambda argv: readonly_call(argv, workspace=root))
     if recovering:
         result = host.collect(loop, expected_tag=run['tag'], launch=args.action == 'wait')
         if args.action == 'collect':
             return result
     else:
-        result = host.start(args.action, loop, args.issue, from_investigation=args.bugfix_from_investigation)
+        result = host.start(args.action, loop, args.issue)
     return await_final(host, loop, result, args.timeout, notify)

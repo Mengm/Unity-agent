@@ -1,59 +1,48 @@
 # JNPM 单工单执行
 
-## V2.3 单工作区、单 Claude Bot、每单独立 Chat
+## V2.4 单工作区、单 Claude Bot、每单独立 Chat
 
 在运行 Bot 的同一 Windows 用户和 Claude 配置下，先按下文设置 Bot 名称。从 Unity-agent 根目录运行 `.\setup.bat` 预览，再用 `.\setup.bat --apply` 安装 Claude Code 角色和 [Bot 专用双库查找入口](../orca/templates/claudecode/skills/find-local-skill/SETUP.md)，并按提示完成 [bytedcli 和飞书 CLI 登录](../../.agents/skills/README.md#cli-setup)。`.\setup.bat --check` 核对本地配置、ByteCloud CN 登录和飞书用户文档读取权限。该流程不创建 Orca Bot，也不替代 JNPM 凭据配置。`.\setup.bat --check-bot` 在下文 `bot check` 的基础上核对 Bot 专用入口、Claude 联接及两库检索，不派单。新 Chat 中还要核实 `unity_*` 角色和 `/find-local-skill` 实际可用。
 
-本机已有 T3 三仓入口需在 Orca 登记。用 Orca 的 **Bots → 新建 Bot** 创建 **Unity工程协调官**，运行位置选这台电脑，Agent 选 **Claude Code**，使用现有 T3 工作区，身份复制[单 Bot 模板](../../bots/claude/unity_coordinator.md)正文。只用一个 Bot。可用 `--bot <名称>` 或 `JNPM_ORCA_BOT` 指定已有同用途 Claude Bot，例如 `$env:JNPM_ORCA_BOT = 'claudeCode'`；未设置时 `collect` 复用在途单保存的名称和 ID。启动后不要更换 Bot。工具权限和用户问答由 Orca 宿主管理。**新工单的启动模式看 Bot 设置 → 智能体 → 权限，不是上一张工单的聊天权限。** 已打开的支线 Chat 需单独核对。变更若提示下一条消息生效，不会追溯处理旧提示。不要将工具权限视为业务审批。复用已有 Bot 时核对其 SOUL.md 中的原生只读调查职责，避免宿主默认要求 Orca Worker 而本流程禁止 Worker 的冲突。原 Chat 处理审批、补证、返工和验收。仅在收件进程已退出时用 `bot wait` 接回原任务。
+本机已有 T3 三仓入口需在 Orca 登记。用 Orca 的 **Bots → 新建 Bot** 创建 **Unity工程协调官**，运行位置选这台电脑，Agent 选 **Claude Code**，使用现有 T3 工作区，身份复制[单 Bot 模板](../../bots/claude/unity_coordinator.md)正文。只用一个 Bot。可用 `--bot <名称>` 或 `JNPM_ORCA_BOT` 指定已有同用途 Claude Bot，例如 `$env:JNPM_ORCA_BOT = 'claudeCode'`；未设置时 `collect` 复用在途单保存的名称和 ID。启动后不要更换 Bot。工具权限和用户问答由 Orca 宿主管理。**新工单的启动模式看 Bot 设置 → 智能体 → 权限，不是上一张工单的聊天权限。** 已打开的支线 Chat 需单独核对。变更若提示下一条消息生效，不会追溯处理旧提示。不要将工具权限视为业务审批。复用已有 Bot 时对照[当前模板](../../bots/claude/unity_coordinator.md)同步 SOUL.md 的模式和权限范围，保留自定义设置。安装器不会替换身份。
+
+### 派单
+
+仅有两种工单模式，均须指定待派单号。先在新 Chat 核对 `unity_goal_setter`、独立评审和测试角色可用。每次只处理一张，不自动取队首或启动批次。
 
 ```powershell
 $d = 'tools/jnpm-adapter/dispatcher.py'
-python -B -X utf8 $d bot check                 # 只核对本机 Bot 和已有工作区
-python -B -X utf8 $d bot demo                  # 虚构题，不读取真实工单，不写工程
-python -B -X utf8 $d bot status                # 上次本地记录，occupied 表示仍占用
-python -B -X utf8 $d bot wait                  # 进程意外退出后，仅续接原单，不重复发送已有目标
-python -B -X utf8 $d bot collect               # 兼容入口：仅对账一次；不要和运行中的收件进程并用
+python -B -X utf8 $d bot check                  # 核对本机 Bot 和已有工作区
+python -B -X utf8 $d bot plan --issue <ID>      # 只读方案，真人确认后结束
+python -B -X utf8 $d bot resolve --issue <ID>   # 自动调查，确认后修复、验证并创建草稿 MR
+python -B -X utf8 $d bot status                 # occupied 表示仍占用
+python -B -X utf8 $d bot wait                   # 收件进程退出后续接原单
+python -B -X utf8 $d bot collect                # 仅对账一次，不启动目标
 ```
 
-**审批人在 Orca → Bots → 选定的 Claude Bot → 对应单号的独立 Chat 中操作。** 工具权限只允许相应访问。审批由 Chat 内的协调官核实，等待期间工作区保持占用。对照本版方案、授权范围、风险和必测用例，在原生真人问答里明确批准该版、要求修订、继续调查或拒绝。仅有普通聊天、其他 Bot 回复或 gate-resolve 不算授权。没有可核对的真人问答时不允许实施。不要在 Home Chat 或另一个工单下批准。`bot collect` 只收件，不代签、不触发修改。若原会话没有真人问答或原生 Agent 能力，演练不通过，不应上线。
+在仓库根目录也可用 `.\jnpm-local.cmd plan --issue <ID>` 或 `.\jnpm-local.cmd resolve --issue <ID>`。同一轮只选一种模式，已结算轮次不会重复派发。
 
-完成演练且核实目标宿主真实权限后，以下命令才用于真实任务：
-
-```powershell
-python -B -X utf8 $d bot once --issue <ID>     # 新建只读调查 Chat，省略单号取队首
-python -B -X utf8 $d bot run --limit 3         # 冻结最多三单串行只读，逐单等结束通知
-python -B -X utf8 $d bot serve --limit 3 --interval 300  # 空闲时等新单，最多自动派三次，只读
-python -B -X utf8 $d bot plan --issue <ID>     # 真实只读方案验证，批准也不实施
-python -B -X utf8 $d bot resolve --issue <ID>  # 修复测试，允许取证和复现，改工程前等原聊天批准
-python -B -X utf8 $d bot resolve --issue <ID> --bugfix-from-investigation <已完成调查轮次>
-```
-
-两种 `resolve` 入口均允许本单查询构建、取日志、下载同版辅助文件及包体、解压、安装、启动、复现与测试。只需查记录时用 `once`。优先在独立目录复用同版文件。修改工程前由原聊天确认具体方案，提交、发布、关闭工单各需单独批准，不自动执行。
-
-最后一条仅用于用户明确要求把已完成的只读调查转入修复测试。轮次取上次交接的 generation，和方案版本、JNPM 退回次数分别记录。派单前重新扫描本账号待修复单，核对同一 Bot、工作区、当前轮次和已归档的 `once / investigated` 结果。原聊天和报告原样保留，新一轮独立占用槽位。重复命令、已退回或转派的单、其他终态不能复用原调查。新聊天按原件复核适用的旧证据，按需选技能并等待本版方案获批，修复后由独立评审和测试核对同一候选。
+- **plan** 仅调查和验证方案。独立复核后在对应 Chat 用 `AskUserQuestion` 请本人确认。等待期间占用工作区，确认后返回 `planned`，不得实施。
+- **resolve** 允许按单取证、安装、启动、复现、构建和测试。无法确认问题或根因时给出已查证据和缺口，直接返回 `done / unresolved`，不等补证、不改工程。确认当前缺陷和根因后直接修复，不需要真人审批。同一候选通过独立评审和必测后，在专用 Git 分支提交、推送并创建草稿 MR。逐仓核实目标和源提交后返回 `verified` 和 `mrs` 链接列表。P4 修改只保留在本单待提交 changelist。仅涉及 P4、验收不通过或 MR 无法交付时如实记录缺口，以 `unresolved` 结束。不合入、发布、部署、提交 P4 或回写工单。
 
 ### 自主调查和原生目标
 
-按 [B+ 单次派单流程](../../docs/design/jnpm-goal-b-plus.md)，协调官先静默核单，第一句直接说准备查哪个具体问题。带来源的材料交给 `unity_goal_setter`，演练只给虚构题面。原 Chat 的详细记录保留完整目标、调用标识、每项验收条件、修订和核验结果。聊天只说关键发现、影响、限制和下一步。需要审批时仍展示本版方案、风险、回退和必测。目标修订不另发原生目标，不改变授权或替代独立验证。
+按 [B+ 单次派单流程](../../docs/design/jnpm-goal-b-plus.md)，协调官先静默核单，再将带来源的材料交给 `unity_goal_setter`。原 Chat 保留目标、调用标识、验收条件及证据。聊天只说关键发现、影响、限制和下一步。目标修订不另发原生目标、不扩大授权。制定员不可用时不得代拟，`resolve` 记录缺口并按未解决结束。
 
-安装器不替换已有 Bot 身份。升级时对照[当前模板](../../bots/claude/unity_coordinator.md)保留自定义设置，在新 Chat 核实 `unity_goal_setter` 可用再演练；角色不可用应停下说明阻塞，不能由主会话代拟或直接结单。
+新单默认采用 Claude Code 原生 Goal。先用 handoff 建立独立 Chat 和回执地址。核验 Bot、原消息与 Chat 后，派单器使用 `orca agent send` 将完整的 `/goal` 作为独立输入排入同一 Chat。
 
-新单默认采用 Claude Code 原生 Goal，无需额外参数。`demo`、`once`、`plan`、`resolve` 和批量调查都先用 handoff 建立独立 Chat 和回执地址。核验 Bot、原消息与 Chat 后，派单器使用 `orca agent send` 将完整的 `/goal` 作为独立输入排入同一 Chat。不会在普通邮件里嵌入命令，也不会启动另一个 CLI。审批与验收仍由原协议约束。
-
-`accepted` 仅表示输入已接收。发送前持久化检查点，接受后记录请求 ID。发送结果不明时，只在原 Chat 最近 100 条记录中核对唯一且完全相同的用户输入。无法确认就保留占用并报错，不重复发送，也不切换为普通任务。`bot wait` 能续接已建 Chat 且尚未尝试发送目标的任务。`bot collect` 不启动目标。只续接已绑定或可核实来源的 V2.3、V2.2 原生 Goal。V2.2 按保存的原文执行，不追加 B+。
-
-调查转修复传递来源轮次，旧 Chat 中结算后新增的材料需要通过获准的原件或摘要提供，不能将旧结论视为批准。
+`accepted` 仅表示输入已接收。发送前持久化检查点，接受后记录请求 ID。发送结果不明时，只在原 Chat 最近 100 条记录中核对唯一且完全相同的用户输入。无法确认就保留占用并报错，不重复发送，也不切换为普通任务。`bot wait` 能续接已建 Chat 且尚未尝试发送目标的任务。`bot collect` 不启动目标。已有 V2.2、V2.3 的 `plan` 和 `resolve` 仅按原文、原授权和原回执格式续接，不追加新权限。升级前先用旧版本结算已移除模式的在途单，禁止删库或重派。
 
 ### 派发与恢复
 
 - Python 对外只区分待派 `pending`、在途 `running`、已结算 `done`。无记录时 `bot status` 返回 `idle`。占用和派发、回收中的内部检查点用于故障恢复。方案、权限、等待材料和后台任务留在原 Chat。
-- 默认在当前进程用 `--peek --wait` 等待结束，不设 1800 秒上限。可用 `--timeout 秒数` 限制每单等待，超时退出 3，原任务和占用保留。重启后用 `bot wait` 接回原单，`bot collect` 只核对一次。等待进程中断后不自动补派整批。不要同时启动多个收件器。
-- `run`、`serve` 在上一单有效结算后派发下一单，分别按冻结清单、实时队首取单，达到限额退出。单张工单明确取消或未解决并结束也算结算。若要停止整批，须停止调度进程。暂停、等待或超时都不会派下一单。
+- 默认在当前进程用 `--peek --wait` 等待结束，不设 1800 秒上限。可用 `--timeout 秒数` 限制每单等待，超时退出 3，原任务和占用保留。重启后用 `bot wait` 接回原单，`bot collect` 只核对一次。不要同时启动多个收件器。
+- V2.4 `resolve` 的 `unresolved` 是有效终态。完成下述核实后直接归档并释放工作区，下一次派单再全量扫描。超时、静默和缺少回执均不可冒充调查结束。
 - 全部工作结束后，协调官先给一次中文结论，再向原 handoff 回复一次带标记的 `done`。原生目标只以该回执送达为结束条件，原消息 ID 对应的回执命令成功返回新消息 ID 即可。发送结果不明只查原线程。`NO_REPLY` 仅用于静默收尾，无需再等一轮来验证。收件器仍须核实绑定、结束通知及原会话结束，有请求 ID 时用 `agent wait` 核对同一 Chat 和请求的独立成功回合。专用终端回收后才归档摘要并释放工作区。静默、回合结束或等待用户均不能代替回执。
 
-**等待审批、待补材料、状态不明、回执不全或终端未回收都占住唯一槽位**。不要在旧系统、其他账号或其他机器并行启动同一工程。实际 JNPM 任务使用 `~/.unity-agent/jnpm-loop/` 下的账号库；另在同一目录的 `orca-host.sqlite` 存本机单通道、Bot ID、原消息及 Chat ID 和脱敏回执。已绑定会话的历史任务不重新派发，也不能由新 Chat 接管。`--worktree path:...` 只是 Orca 选择已有工作区的 CLI 语法，不创建、切换或删除任何 Git 工作树。
+**方案等待确认、状态不明、回执不全或终端未回收都占住唯一槽位**。不要在旧系统、其他账号或其他机器并行启动同一工程。实际 JNPM 任务使用 `~/.unity-agent/jnpm-loop/` 下的账号库；另在同一目录的 `orca-host.sqlite` 存本机单通道、Bot ID、原消息及 Chat ID 和脱敏回执。已绑定会话的历史任务不重新派发，也不能由新 Chat 接管。`--worktree path:...` 只是 Orca 选择已有工作区的 CLI 语法，不创建、切换或删除任何 Git 工作树。
 
-[单聊天协议](protocol/orca-host.md)规定了问答与回执格式。Orca Chat ID 是宿主定位符，不冒充底层 Claude UUID。Python 核实消息线程和 Bot 身份。真人决定仅由原会话核实，`verified` 只用于本地归档，不自动关闭工单。若投递不明，保留原聊天和专用回信终端，只对账、不要重发或删库。没有建立回信地址、原消息丢失或无法确认参与者已停止时需人工核实。
+[单聊天协议](protocol/orca-host.md)规定了问答与回执格式。Orca Chat ID 是宿主定位符，不冒充底层 Claude UUID。Python 核实消息线程和 Bot 身份。派单器校验回执字段和链接格式，MR 实际指向及验收由协调官核实，不自动关闭工单。若投递不明，保留原聊天和专用回信终端，只对账、不要重发或删库。没有建立回信地址、原消息丢失或无法确认参与者已停止时需人工核实。
 
 工作区按 `JNPM_LOOP_WORKSPACE`（绝对路径）、`~/orca/jnpm-adapter/workspace.json`、仓库内 `T3-FullStack` 的顺序选取。派单器和 Bot 统一使用 [共享 JNPM CLI 与字段规则](../../.agents/skills/jnpm-cli/SKILL.md)，启动和核单均不依赖项目的工单技能。独立日志和资源清单直接用 [ADP](../../.agents/skills/adp-issue-analysis/SKILL.md) 按文件名获取。仅预览同一账号库的待派清单可运行 `python -B -X utf8 tools/jnpm-adapter/claude.py scan`，不会启动 Bot。
 
@@ -78,7 +67,7 @@ dry-run 只写本机预览库，不投递、不回写、不标记接单。默认
 
 **恢复方式**。直接重跑原命令。完整快照、任务变更和扫描版本在同一 SQLite 事务中提交。查询或写入中断时保留上一次提交，下一次从第一页重新读取，避免动态分页偏移造成漏单。提交后进程即使未能输出结果，重跑也会复用原键。并发扫描的旧版本或同版本冲突不会覆盖已提交数据。优先级、标题或返回顺序改变不会新建任务。退回次数改变，或完整扫描确认离开后重新进入待修复时，才开始下一轮。
 
-## 离线模拟队列
+## 离线模拟队列（仅测试，不派发 Bot 工单）
 
 ```powershell
 $tool = 'tools/jnpm-adapter'

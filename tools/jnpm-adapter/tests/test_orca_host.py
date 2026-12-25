@@ -9,10 +9,13 @@ from concurrent.futures import ThreadPoolExecutor
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from adapter import transaction
 from claude import Loop
-from orca_host import BOT, Host, identify, serial, await_final, RESULTS
+from orca_host import BOT, Host, identify, await_final, RESULTS
 from unittest.mock import patch
 from test_preview import issue
 import dispatcher
+
+
+MR = 'https://code.example.org/team/repo/merge_requests/42'
 
 
 class LocalOrca:
@@ -93,6 +96,9 @@ class LocalOrca:
         data = dict(status=state, summary='已处理', **extra)
         if state in RESULTS:
             data = dict(status='done', result=state, summary='已处理')
+            links = extra.get('mrs', [MR] if state == 'verified' else None)
+            if links is not None:
+                data['mrs'] = links
         self.mails.append(dict(id=str(len(self.mails)), sequence=len(self.mails)+1, type='status',
                                from_handle=root['to_handle'], to_handle=root['from_handle'],thread_id='root',
                                body=root['subject']+' '+json.dumps(data, ensure_ascii=False)))
@@ -114,88 +120,104 @@ class HostedTests(unittest.TestCase):
         return dict(ok=True,data={'getCurrentUser':{'id':77},'getIssuePriorities':[{'id':3,'fullName':'高'}],
                                   'searchIssues':dict(total=len(self.rows),entities=self.rows)}[args[1]])
 
-    def test_promote_investigation_to_bugfix_preserves_history_and_approval(self):
-        first = self.host.start('once', self.loop, 80001)
-        self.assertNotIn('下载同版辅助文件和包体', self.call.goal)
-        self.call.reply('investigated')
-        archived = self.host.collect(self.loop)
-        with self.assertRaisesRegex(ValueError, 'not pending'):
-            self.host.start('resolve', self.loop, 80001)
-        second = self.host.start('resolve', self.loop, 80001, from_investigation=1)
-        self.assertNotEqual(first['chat'], second['chat'])
+    def test_resolve_scope_and_instructions(self):
+        self.host.start('resolve', self.loop, 80001)
         prompt = self.call.goal
-        self.assertIn('从第 1 轮', prompt)
-        self.assertNotIn('squad', prompt)
-        self.assertTrue(prompt.startswith('/goal JNPM V2.3 [resolve]'))
+        self.assertTrue(prompt.startswith('/goal JNPM V2.4 [resolve]'))
         rules = Path(__file__).resolve().parents[1] / 'protocol/orca-host.md'
         self.assertTrue(rules.is_file())
         self.assertIn(rules.as_posix(), prompt)
         self.assertIn('jnpm-cli/SKILL.md', prompt)
         for skill in ('issue-detail', 'download-run-pc-zip', 'download-install-apk', 'unity-build-packaging'):
             self.assertNotIn(skill, prompt)
-        self.assertNotIn('禁止下载包体', self.call.goal)
-        self.assertIn('下载同版辅助文件和包体', self.call.goal)
-        with transaction(self.loop.path) as db:
-            rows = db.execute('SELECT * FROM jobs WHERE issue=80001 ORDER BY generation').fetchall()
-            self.assertEqual([(1,0,'done'), (2,1,'running')],
-                             [(r['generation'], r['current'], r['state']) for r in rows])
-            self.assertEqual(json.loads(rows[0]['report']), archived)
-            self.assertNotEqual(rows[0]['key'], rows[1]['key'])
-        self.call.reply('needs_approval', plan='v1 scope')
-        self.assertEqual('running', self.host.collect(self.loop)['status'])
+        identity = (rules.parents[3] / 'bots/claude/unity_coordinator.md').read_text(encoding='utf-8')
+        for source in (identity, prompt, rules.read_text(encoding='utf-8')):
+            for term in ('确认', '直接修复', 'unresolved', '草稿 MR', 'mrs'):
+                self.assertIn(term, source)
+        for term in ('不等待真人审批', '不等补证', '独立评审和必测', '提交、推送', '禁止合入'):
+            self.assertIn(term, prompt)
+        self.assertNotIn('真人批准', prompt)
+
+    def test_plan_and_resolve_are_the_only_dispatch_modes(self):
+        with patch('sys.stderr'), patch('orca_host.workspace') as workspace:
+            for args in (['demo'], ['once', '--issue', '80001'], ['run', '--limit', '1'],
+                         ['serve', '--limit', '1'], ['plan'], ['resolve'], ['resolve', '--issue', '0'],
+                         ['plan', '--issue', '80001', '--limit', '2'],
+                         ['resolve', '--issue', '80001', '--interval', '10'],
+                         ['resolve', '--issue', '80001', '--bugfix-from-investigation', '1']):
+                with self.subTest(args=args), self.assertRaises(SystemExit):
+                    dispatcher.main(['bot', *args])
+            workspace.assert_not_called()
+        for mode in ('once', 'demo', 'run', 'serve'):
+            with self.assertRaisesRegex(ValueError, 'invalid task'):
+                self.host.start(mode, self.loop, 80001)
+        self.assertFalse(self.call.calls)
+
+    def test_dispatcher_finishes_inconclusive_ticket_then_accepts_the_next(self):
+        self.rows.append(issue(80003, 3))
+        self.call.outcomes = ['unresolved', 'verified', 'planned']
+        with (patch('orca_host.workspace', return_value=self.root),
+              patch('orca_host.Path.home', return_value=self.root),
+              patch('orca_host.shutil.which', return_value='orca'),
+              patch('orca_host.LocalCLI', return_value=self.call),
+              patch('orca_host.readonly_call', side_effect=lambda argv, workspace: self.query(argv)),
+              patch('sys.stderr')):
+            for mode, issue_id, outcome in [('resolve', 80001, 'unresolved'),
+                                           ('resolve', 80002, 'verified'), ('plan', 80003, 'planned')]:
+                result = dispatcher.main(['bot', mode, '--bot', BOT, '--issue', str(issue_id)])
+                self.assertEqual('done', result['status'])
+                self.assertEqual(issue_id, result['issue'])
+                self.assertEqual(outcome, result['receipt']['result'])
+                status = dispatcher.main(['bot', 'status'])
+                self.assertFalse(status['occupied'])
+                self.assertEqual(result['receipt'], status['receipt'])
+        self.assertEqual(3, len(self.call.chats))
+
+    def test_unconfirmed_root_cause_releases_lane_without_another_scan(self):
+        first = self.host.start('resolve', self.loop, 80001)
+        self.call.outcomes = ['unresolved']
+        with patch.object(self.loop, 'scan', side_effect=OSError('no evidence service')):
+            result = await_final(self.host, self.loop, first)
+        self.assertEqual('done', result['status'])
+        self.assertEqual('unresolved', result['receipt']['result'])
+        self.assertFalse(self.host.status()['occupied'])
+        self.assertIsNone(self.call.terminal)
+        with self.assertRaisesRegex(ValueError, 'not pending'):
+            self.host.start('resolve', self.loop, 80001)
+        next_job = self.host.start('resolve', self.loop, 80002)
+        self.assertNotEqual(first['chat'], next_job['chat'])
         self.call.reply('verified')
-        self.assertEqual('verified', self.host.collect(self.loop)['receipt']['result'])
-        for g in (1, 2):
-            with self.assertRaises(ValueError):
-                self.host.start('resolve', self.loop, 80001, from_investigation=g)
-        self.assertEqual(2, len(self.call.chats))
+        self.assertEqual([MR], self.host.collect(self.loop)['receipt']['mrs'])
 
-    def test_promotion_rejects_wrong_issue_generation_or_returned_bug(self):
-        self.host.start('once', self.loop, 80001)
-        self.call.reply('investigated')
-        self.host.collect(self.loop)
-        for mode, issue_id, generation in [('once',80001,1), ('resolve',80002,1), ('resolve',80001,2)]:
-            with self.assertRaises(ValueError):
-                self.host.start(mode, self.loop, issue_id, from_investigation=generation)
-        self.rows[0]['revertTimes'] = 1
-        with self.assertRaises(ValueError):
-            self.host.start('resolve', self.loop, 80001, from_investigation=1)
-        self.assertEqual(1, len(self.call.chats))
-        self.assertFalse(self.host.current())
-
-    def test_failed_promotion_rolls_back_before_sending(self):
-        self.host.start('once', self.loop, 80001)
-        self.call.reply('investigated')
-        self.host.collect(self.loop)
-        with patch('orca_host.handoff', side_effect=ValueError('missing skill')):
-            with self.assertRaisesRegex(ValueError, 'missing skill'):
-                self.host.start('resolve', self.loop, 80001, from_investigation=1)
-        with transaction(self.loop.path) as db:
-            rows = db.execute('SELECT generation,current FROM jobs WHERE issue=80001').fetchall()
-            self.assertEqual([(1,1)], [tuple(r) for r in rows])
-        self.assertEqual(1, len(self.call.chats))
-
-    def test_bot_identity_distinguishes_resolve_from_readonly_investigation(self):
-        template = Path(__file__).resolve().parents[3] / 'bots/claude/unity_coordinator.md'
-        identity = template.read_text(encoding='utf-8')
-        self.assertNotIn('Read-only until a live owner decision', identity)
-        for term in ('plan-only handoffs remain read-only', '`resolve`', 'installation, launch, reproduction',
-                     'Before modifying the project', 'ticket closure each require separate explicit authorization'):
-            self.assertIn(term, identity)
+    def test_verified_requires_mr_links_and_plan_forbids_them(self):
+        self.host.start('resolve', self.loop, 80001)
+        for bad in (None, [], [None], [123], MR, [''], ['not a link'], [MR + '?token=test'],
+                    ['https://name@code.example.org/mr/3'], ['https://code.example.org/']):
+            self.call.reply('verified', mrs=bad)
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                self.host.collect(self.loop)
+            self.call.mails.pop()
+            self.assertTrue(self.host.status()['occupied'])
+        links = [MR, MR + '2']
+        self.call.reply('verified', mrs=links)
+        self.assertEqual(links, self.host.collect(self.loop)['receipt']['mrs'])
+        self.host.start('plan', self.loop, 80002)
+        self.call.reply('planned', mrs=links)
+        with self.assertRaisesRegex(ValueError, 'envelope'):
+            self.host.collect(self.loop)
 
     def test_separate_chat_same_workspace_wait_blocks_every_other_job(self):
         first = self.host.start('resolve',self.loop,80001)
         prompt = self.call.goal
-        for term in ('下载同版辅助文件和包体', '安装、启动、复现及测试', '不改动工程文件的本地构建', '修改工程前', '真人批准',
-                     '提交或推送', '发布或部署', '关闭工单各需单独明确批准'):
+        for term in ('下载同版辅助文件和包体', '安装、启动、复现', '构建和测试'):
             self.assertIn(term, prompt)
         cli = Path(__file__).resolve().parents[3] / '.agents/skills/jnpm-cli/scripts/jnpm.py'
         self.assertIn(str(cli), self.call.goal)
-        self.call.reply('needs_approval',plan='v1 only')
+        self.call.reply('blocked')
         self.assertEqual('running',self.host.collect(self.loop)['status'])
         other = Host(self.root, self.root, self.call)
         with self.assertRaisesRegex(ValueError,'occupied'):
-            other.start('once',self.loop)
+            other.start('plan',self.loop,80002)
         self.assertEqual(1, len(self.call.chats))
         # Neither idle turns nor background-agent gaps are completion.
         for state in ('working', 'done'):
@@ -204,41 +226,24 @@ class HostedTests(unittest.TestCase):
         self.call.reply('verified')
         self.assertEqual('done',other.collect(self.loop)['status'])
         self.assertIsNone(self.call.terminal)
-        second = other.start('once',self.loop)
+        second = other.start('plan',self.loop,80002)
         self.assertNotEqual(first['chat'],second['chat'])
         self.assertEqual(80002,second['issue'])
-        self.call.reply('investigated')
+        self.call.reply('planned')
         self.assertEqual('done',other.collect(self.loop)['status'])
-        self.assertEqual('empty',other.start('once',self.loop)['status'])
+        with self.assertRaisesRegex(ValueError, 'not pending'):
+            other.start('plan', self.loop, 80002)
         self.assertFalse(any(a[:2] in [('worktree','create'),('orchestration','worker-start')] for a in self.call.calls))
 
-    def test_batch_waits_for_final_before_next(self):
-        self.call.outcomes = ['investigated', 'investigated']
-        result = serial(self.host, self.loop, 2, 20)
-        self.assertEqual('finished', result['status'])
-        self.assertEqual([80001,80002], [r['issue'] for r in result['items']])
-        transitions = [a[:2] for a in self.call.calls if a[:2] in (('terminal','close'), ('orchestration','send'))]
-        self.assertEqual([('orchestration','send'), ('terminal','close')]*2, transitions)
-
-    def test_paused_batch_waits_before_advancing(self):
-        def resume():
-            self.assertEqual('running', self.host.current()['status'])
-            self.assertEqual(1,len(self.call.chats))
-            self.call.reply('investigated')
-        self.call.outcomes = ['needs_input', resume, 'investigated']
-        result = serial(self.host, self.loop, 2, 20)
-        self.assertEqual('finished', result['status'])
-        self.assertEqual(2, len(self.call.chats))
-
     def test_status_prefers_current_owner_over_newer_history(self):
-        first = self.host.start('once', self.loop, 80001)
+        first = self.host.start('plan', self.loop, 80001)
         with transaction(self.host.path) as db:
             # A restored handoff can predate the latest archive.
             archived = json.loads(db.execute('SELECT data FROM handoffs WHERE active=1').fetchone()[0])
-            archived.update(tag='later', status='done', receipt={'result': 'investigated'})
+            archived.update(tag='later', status='done', receipt={'result': 'planned'})
             db.execute("INSERT INTO handoffs VALUES('later',NULL,0,?)", (json.dumps(archived),))
         self.assertEqual(dict(first, occupied=True), self.host.status())
-        self.call.reply('investigated')
+        self.call.reply('planned')
         self.host.collect(self.loop)
         self.assertFalse(self.host.status()['occupied'])
         self.assertEqual('later', self.host.status()['tag'])
@@ -280,6 +285,7 @@ class HostedTests(unittest.TestCase):
     def test_plan_confirmation_cannot_authorize_implementation(self):
         self.host.start('plan',self.loop,80001)
         self.assertIn('只读方案验证',self.call.goal)
+        self.assertNotIn('创建草稿 MR', self.call.goal)
         self.call.reply('needs_approval',plan='方案')
         self.call.reply('verified')
         with self.assertRaisesRegex(ValueError,'goal'):
@@ -289,16 +295,10 @@ class HostedTests(unittest.TestCase):
         self.assertEqual('planned',self.host.collect(self.loop)['receipt']['result'])
         self.assertFalse(self.host.status()['occupied'])
 
-    def test_live_mode_obeys_limit(self):
-        self.call.outcomes=['investigated']
-        result=serial(self.host,self.loop,1,20,live=True)
-        self.assertEqual('finished',result['status'])
-        self.assertEqual(1,self.loop.scan()['pendingCount'])
-
     def test_only_one_sender_under_race(self):
         def start(_):
             try:
-                return self.host.start('demo')['status']
+                return self.host.start('resolve', self.loop, 80001)['status']
             except (sqlite3.IntegrityError,ValueError):
                 return 'refused'
         with ThreadPoolExecutor(2) as pool:
@@ -317,19 +317,19 @@ class HostedTests(unittest.TestCase):
     def test_recovery_reads_original_thread_only(self):
         self.call.lost = True
         with self.assertRaises(OSError):
-            self.host.start('demo')
+            self.host.start('resolve', self.loop, 80001)
         other = Host(self.root,self.root,self.call)
         self.call.reply('needs_approval',plan='simulated',agents=['one','two'])
         with self.assertRaisesRegex(ValueError, 'bot wait'):
-            other.collect()
-        self.assertEqual('running', other.collect(launch=True)['status'])
+            other.collect(self.loop)
+        self.assertEqual('running', other.collect(self.loop, launch=True)['status'])
         self.call.reply('verified')
-        self.assertEqual('verified',other.collect()['receipt']['result'])
+        self.assertEqual('verified',other.collect(self.loop)['receipt']['result'])
         self.assertEqual(1,len(self.call.chats))
 
     def test_goal_inspects_chat_only_on_final_receipt(self):
         result = self.host.start('resolve', self.loop, 80001)
-        self.assertIn('JNPM V2.3 [resolve]', self.call.goal)
+        self.assertIn('JNPM V2.4 [resolve]', self.call.goal)
         self.assertIn('仅向原 handoff 回复一次 done', self.call.goal)
         self.call.entries = [dict(kind='approval', pending=True)]
         self.call.outcomes = ['blocked', 'needs_input', 'needs_approval', 'verified']
@@ -341,18 +341,17 @@ class HostedTests(unittest.TestCase):
         self.assertEqual('done', self.host.status()['status'])
 
     def test_native_goal_is_a_single_queued_chat_command_after_binding(self):
-        self.rows.append(issue(80003, 3))
-        for mode in ('demo', 'once', 'plan', 'resolve'):
+        for mode, issue_id in [('plan', 80001), ('resolve', 80002)]:
             with self.subTest(mode=mode):
                 self.call.calls.clear()
-                result = self.host.start(mode, self.loop)
+                result = self.host.start(mode, self.loop, issue_id)
                 bootstrap = self.call.mails[0]['body']
                 self.assertIn('NO_REPLY', bootstrap)
                 self.assertNotIn('/goal', bootstrap)
                 self.assertNotIn('jnpm.py', bootstrap)
-                self.assertTrue(bootstrap.startswith(f'JNPM V2.3 [{mode}]'))
+                self.assertTrue(bootstrap.startswith(f'JNPM V2.4 [{mode}]'))
                 self.assertNotIn('unity_goal_setter', bootstrap)
-                self.assertTrue(self.call.goal.startswith(f'/goal JNPM V2.3 [{mode}]'))
+                self.assertTrue(self.call.goal.startswith(f'/goal JNPM V2.4 [{mode}]'))
                 self.assertEqual(self.call.goal.count('/goal'), 1)
                 self.assertLessEqual(len(self.call.goal), 4000)
                 for term in ('unity_goal_setter', 'Task Goal v1', 'AC1', '不得代拟', '逐项'):
@@ -369,13 +368,9 @@ class HostedTests(unittest.TestCase):
                 self.assertIn('第一句直接说准备查什么', instructions)
                 self.assertNotIn('{handoff_message_id}', self.call.goal)
                 self.assertEqual(self.call.goal, self.host.current()['goal'])
-                if mode == 'demo':
-                    self.assertNotIn('jnpm.py', self.call.goal)
-                    self.assertIn('仅将虚构题面', self.call.goal)
-                else:
-                    self.assertIn('正文', self.call.goal)
-                    self.assertIn('评论', self.call.goal)
-                    self.assertIn('静默核单', instructions)
+                self.assertIn('正文', self.call.goal)
+                self.assertIn('评论', self.call.goal)
+                self.assertIn('静默核单', instructions)
                 self.assertIn(result['tag'], self.call.goal)
                 self.assertIn('结果不明只查原线程，不重发', self.call.goal)
                 self.assertEqual('request-1', self.host.current()['goal_request'])
@@ -385,22 +380,22 @@ class HostedTests(unittest.TestCase):
                 self.assertEqual(1, sum(a[:2] == ('agent', 'send') for a in self.call.calls))
 
     def test_receipt_can_settle_on_first_finished_turn_without_a_confirmation(self):
-        self.host.start('once', self.loop, 80001)
-        self.call.entries.append(dict(kind='message', role='assistant', text='已定位到错误，缺少设备日志。'))
-        self.call.reply('investigated')
+        self.host.start('plan', self.loop, 80001)
+        self.call.entries.append(dict(kind='message', role='assistant', text='方案已确认。'))
+        self.call.reply('planned')
         self.call.calls.clear()
-        self.assertEqual('investigated', self.host.collect(self.loop)['receipt']['result'])
+        self.assertEqual('planned', self.host.collect(self.loop)['receipt']['result'])
         self.assertEqual([('agent', 'read'), ('agent', 'wait')],
                          [a[:2] for a in self.call.calls if a[0] == 'agent'])
         self.assertFalse(self.host.status()['occupied'])
 
     def test_quiet_followups_do_not_resend_or_release_before_verified_turn(self):
-        self.host.start('once', self.loop, 80001)
-        self.call.entries.append(dict(kind='message', role='assistant', text='没有现场读取记录，暂时无法确定原因。'))
+        self.host.start('plan', self.loop, 80001)
+        self.call.entries.append(dict(kind='message', role='assistant', text='方案已确认。'))
         self.call.entries.append(dict(kind='message', role='assistant', text='NO_REPLY'))
         # Silence, even after a finished turn, is not a machine receipt.
         self.assertEqual('running', self.host.collect(self.loop)['status'])
-        self.call.reply('investigated')
+        self.call.reply('planned')
         self.call.state = 'working'
         for _ in range(3):
             self.call.entries.append(dict(kind='message', role='assistant', text='NO_REPLY'))
@@ -408,7 +403,7 @@ class HostedTests(unittest.TestCase):
             self.assertTrue(self.host.status()['occupied'])
             self.assertIsNotNone(self.call.terminal)
         self.call.state = 'done'
-        self.assertEqual('investigated', self.host.collect(self.loop)['receipt']['result'])
+        self.assertEqual('planned', self.host.collect(self.loop)['receipt']['result'])
         self.assertFalse(self.host.status()['occupied'])
         self.assertEqual('idle', self.host.collect(self.loop)['status'])
         for cmd in [('agent', 'send'), ('orchestration', 'send'), ('terminal', 'close')]:
@@ -417,33 +412,33 @@ class HostedTests(unittest.TestCase):
     def test_recovered_handoff_uses_actual_mail_id_in_goal(self):
         self.call.lost = True
         with self.assertRaises(OSError):
-            self.host.start('demo')
+            self.host.start('resolve', self.loop, 80001)
         self.call.mails[0]['id'] = 'msg_recovered'
         recovered = Host(self.root, self.root, self.call)
-        recovered.collect(launch=True)
+        recovered.collect(self.loop, launch=True)
         self.assertIn('reply --id msg_recovered ', self.call.goal)
         self.assertEqual(self.call.goal, recovered.current()['goal'])
 
     def test_goal_holds_lane_until_turn_and_receipt_match(self):
-        self.host.start('demo')
+        self.host.start('resolve', self.loop, 80001)
         self.call.reply('verified')
         self.call.state = 'working'
-        self.assertEqual('running', self.host.collect()['status'])
+        self.assertEqual('running', self.host.collect(self.loop)['status'])
         self.call.state = 'done'
         self.call.wait_status = 'timed_out'
-        self.assertEqual('running', self.host.collect()['status'])
+        self.assertEqual('running', self.host.collect(self.loop)['status'])
         self.call.wait_status = 'done'
         self.call.goal_turn = 'shared'
         with self.assertRaisesRegex(ValueError, 'unverified Goal'):
-            self.host.collect()
+            self.host.collect(self.loop)
         self.assertTrue(self.host.status()['occupied'])
         self.call.goal_turn = 'own'
-        self.assertEqual('done', self.host.collect()['status'])
+        self.assertEqual('done', self.host.collect(self.loop)['status'])
 
     def test_lost_goal_response_reconciles_exact_input_without_resending(self):
         self.call.lost_goal = True
         with self.assertRaisesRegex(OSError, 'Goal response'):
-            self.host.start('once', self.loop)
+            self.host.start('plan', self.loop, 80001)
         other = Host(self.root, self.root, self.call)
         original = self.call.entries.pop()
         for invalid in ([], [dict(original, role='assistant')], [dict(original, text='/goal other')],
@@ -453,32 +448,40 @@ class HostedTests(unittest.TestCase):
                 other.collect(self.loop, launch=True)
         self.call.entries = [original]
         self.assertEqual('running', other.collect(self.loop)['status'])
-        self.call.reply('investigated')
+        self.call.reply('planned')
         self.assertEqual('done', other.collect(self.loop)['status'])
         self.assertEqual(1, sum(a[:2] == ('agent', 'send') for a in self.call.calls))
 
-    def test_v22_resume_uses_original_goal_then_promotes_to_new_meta_goal(self):
-        # Simulate an already-bound investigation whose send response was lost before upgrade.
-        self.call.lost_goal = True
-        with (patch('orca_host.PROTOCOL', '2.2'),
-              patch('orca_host.handoff', return_value='/goal JNPM V2.2 [once] 原调查'),
-              self.assertRaisesRegex(OSError, 'Goal response lost')):
-            self.host.start('once', self.loop, 80001)
-        self.call.lost_goal = False
-        self.call.calls.clear()
-        other = Host(self.root, self.root, self.call)
-        self.assertEqual('running', other.collect(self.loop, launch=True)['status'])
-        self.assertEqual('/goal JNPM V2.2 [once] 原调查', other.current()['goal'])
-        self.call.reply('investigated')
-        self.assertEqual('done', other.collect(self.loop)['status'])
+    def test_older_bound_resolve_keeps_original_goal_and_receipt(self):
+        for version, issue_id in [('2.2', 80001), ('2.3', 80002)]:
+            goal = f'/goal JNPM V{version} [resolve] 原授权'
+            self.call.lost_goal = True
+            with (patch('orca_host.PROTOCOL', version), patch('orca_host.handoff', return_value=goal),
+                  self.assertRaisesRegex(OSError, 'Goal response lost')):
+                self.host.start('resolve', self.loop, issue_id)
+            self.call.lost_goal = False
+            self.call.calls.clear()
+            other = Host(self.root, self.root, self.call)
+            self.assertEqual('running', other.collect(self.loop, launch=True)['status'])
+            self.assertEqual(goal, other.current()['goal'])
+            self.call.reply('verified', mrs=None)
+            self.assertEqual('done', other.collect(self.loop)['status'])
+            self.assertNotIn(('agent', 'send'), [a[:2] for a in self.call.calls])
+
+    def test_removed_mode_cannot_be_launched_by_recovery(self):
+        self.call.lost = True
+        with self.assertRaises(OSError):
+            self.host.start('plan', self.loop, 80001)
+        run = self.host.current()
+        run.update(mode='once', protocol='2.3')
+        self.host.save(run)
+        with self.assertRaisesRegex(ValueError, 'unsupported handoff'):
+            self.host.collect(self.loop, launch=True)
+        self.assertTrue(self.host.status()['occupied'])
         self.assertNotIn(('agent', 'send'), [a[:2] for a in self.call.calls])
-        other.start('resolve', self.loop, 80001, from_investigation=1)
-        self.assertTrue(self.call.goal.startswith('/goal JNPM V2.3 [resolve]'))
-        self.assertIn('unity_goal_setter', self.call.goal)
-        self.assertEqual(1, sum(a[:2] == ('agent', 'send') for a in self.call.calls))
 
     def test_unsupported_versions_stay_occupied_even_with_a_goal_and_receipt(self):
-        self.host.start('demo')
+        self.host.start('resolve', self.loop, 80001)
         self.call.reply('verified')
         self.call.calls.clear()
         for version in (None, '2.1', '9.9'):
@@ -486,19 +489,19 @@ class HostedTests(unittest.TestCase):
             run['protocol'] = version
             self.host.save(run)
             with self.assertRaisesRegex(ValueError, 'unsupported handoff'):
-                self.host.collect(launch=True)
+                self.host.collect(self.loop, launch=True)
             self.assertTrue(self.host.status()['occupied'])
         self.assertFalse(any(a[0] in ('agent', 'terminal') for a in self.call.calls))
 
     def test_incompatible_run_never_releases_or_restarts(self):
-        self.host.start('demo')
+        self.host.start('resolve', self.loop, 80001)
         run = self.host.current()
         del run['goal'], run['goal_request']
         self.host.save(run)
         self.call.calls.clear()
         self.call.reply('verified')
         with self.assertRaisesRegex(ValueError, 'unsupported handoff'):
-            self.host.collect(launch=True)
+            self.host.collect(self.loop, launch=True)
         self.assertTrue(self.host.status()['occupied'])
         self.assertFalse(any(a[0] == 'agent' for a in self.call.calls))
 
@@ -511,44 +514,30 @@ class HostedTests(unittest.TestCase):
         self.call.outcomes = [lambda: None, finish]
         self.assertEqual('done', await_final(self.host, self.loop, result)['status'])
 
-    def test_serial_advances_on_settlement_independent_of_ticket_outcome(self):
-        self.call.outcomes = ['unresolved', 'investigated']
-        result = serial(self.host, self.loop, 2, None)
-        self.assertEqual('finished', result['status'])
-        self.assertEqual(['unresolved', 'investigated'], [item['receipt']['result'] for item in result['items']])
-        self.assertFalse(self.host.status()['occupied'])
-
-    def test_serial_wait_timeout_never_advances(self):
-        with patch('orca_host.time.monotonic', side_effect=[0, 10]):
-            result = serial(self.host, self.loop, 2, 5)
-        self.assertTrue(result['timed_out'])
-        self.assertEqual(1, len(self.call.chats))
-        self.assertTrue(self.host.status()['occupied'])
-
     def test_recovery_uses_persisted_binding_when_global_history_rolls_off(self):
-        self.host.start('once', self.loop)
-        self.call.reply('investigated')
+        self.host.start('plan', self.loop, 80001)
+        self.call.reply('planned')
         self.call.mails.pop(0)
         other = Host(self.root, self.root, self.call)
         self.assertEqual('done', other.collect(self.loop)['status'])
         self.assertEqual(1, len(self.call.chats))
 
     def test_wrong_bot_wrong_sender_or_lost_evidence_blocks(self):
-        self.host.start('demo')
+        self.host.start('resolve', self.loop, 80001)
         self.call.reply('needs_approval',plan='test',agents=['a','b'])
-        self.host.collect()
+        self.host.collect(self.loop)
         self.call.bots[0]['id']='replacement'
         with self.assertRaisesRegex(ValueError,'Bot changed'):
-            self.host.collect()
+            self.host.collect(self.loop)
         self.call.bots[0]['id']='claude-id'
         self.call.mails[-1]['from_handle']='bot:other'
         with self.assertRaisesRegex(ValueError,'participant'):
-            self.host.collect()
+            self.host.collect(self.loop)
         self.assertTrue(self.host.current())
 
     def test_terminal_mismatch_not_closed(self):
-        self.host.start('once',self.loop)
-        self.call.reply('investigated')
+        self.host.start('plan', self.loop, 80001)
+        self.call.reply('planned')
         self.call.terminal['incarnationId']='changed'
         with self.assertRaisesRegex(ValueError,'terminal identity'):
             self.host.collect(self.loop)
@@ -603,8 +592,8 @@ class HostedTests(unittest.TestCase):
         self.assertEqual('unresolved', self.host.collect(self.loop)['receipt']['result'])
 
     def test_settlement_recovery_after_terminal_closure(self):
-        self.host.start('once', self.loop)
-        self.call.reply('investigated')
+        self.host.start('plan', self.loop, 80001)
+        self.call.reply('planned')
         with patch.object(self.loop, 'scan', side_effect=OSError('scan interrupted')), self.assertRaises(OSError):
             self.host.collect(self.loop)
         self.assertIsNone(self.call.terminal)

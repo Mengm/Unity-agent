@@ -145,7 +145,7 @@ def claude_readonly(name):
             or meta["effort"] not in ("low", "medium", "high", "xhigh")
             or meta["tools"] != ["Read", "Grep", "Glob"]):
         raise ValueError(f"Invalid read-only Claude role: {source}")
-    # Embed the method: the read-only JNPM agent cannot invoke Skill, and demo cannot read files.
+    # Embed the method: the read-only JNPM agent cannot invoke Skill.
     if name == 'unity_goal_setter':
         skill, method = document(SKILLS / 'goal-setter/SKILL.md')
         if skill.get('name') != 'goal-setter' or skill.get('disable-model-invocation') or not method:
