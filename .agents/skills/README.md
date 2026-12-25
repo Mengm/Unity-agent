@@ -72,7 +72,7 @@ lark-cli auth login --scope docx:document:readonly
 
 ## 四端安装与升级
 
-**Claude Code 和 Orca** 在 Windows 仓库根目录先运行 `.\setup.bat` 预览，确认后执行 `.\setup.bat --apply` 和 `.\setup.bat --check`。该流程和以下四端流程都会为已配置的本机 Claude Bot 生成 [find-local-skill 双库入口](../../tools/orca/templates/claudecode/skills/find-local-skill/SETUP.md)，单独计数，不增加用户级联接。用 `.\setup.bat --check-bot` 核对在线 Bot 和检索结果。仅安装 Claude 专用及共享角色时使用 `scripts/install_links.py --claude-agents` 配合 `--dry-run`、`--install` 和 `--check`。详见[安装入口](../../README.md)。
+**Claude Code 和 Orca** 在 Windows 仓库根目录先运行 `.\setup.bat` 预览，确认后执行 `.\setup.bat --apply` 和 `.\setup.bat --check`。`setup.bat` 统一安装四端：角色目录、个人指令文件（`~/.claude/CLAUDE.md`、`~/.codex/AGENTS.md`、`~/.gemini/GEMINI.md`、`~/.gemini/config/GEMINI.md`）和 `USER_SKILLS` 用户级技能，并为已配置的本机 Claude Bot 生成 [find-local-skill 双库入口](../../tools/orca/templates/claudecode/skills/find-local-skill/SETUP.md)，单独计数。用 `.\setup.bat --check-bot` 核对在线 Bot 和检索结果。存在冲突时先预览核对，再用 `setup.bat --apply --adopt` 备份切换。仅安装 Claude 专用及共享角色时使用 `scripts/install_links.py --claude-agents` 配合 `--dry-run`、`--install` 和 `--check`。详见[安装入口](../../README.md)。
 
 四端向三个用户级技能目录联接 `bytedance-auth`、`bytedance-codebase`、[find-local-skill](find-local-skill/SKILL.md) 和 [goal-setter](goal-setter/SKILL.md)。Codex 和 Gemini CLI 共用一处，Claude Code 和 Antigravity 各一处。查找入口从仓库按问题定位专业技能，跨项目使用无需安装全部技能。Orca 的同名专用入口另支持 T3 项目库。
 
@@ -90,7 +90,7 @@ python -B -X utf8 scripts/generate_agents.py --check
 
 从全量安装升级时，先检查 `--dry-run` 列出的 `Archive`。执行 `--install` 或 `--repair` 会补齐缺失项，并把指向当前仓库同名技能的多余联接（含旧 Codex 别名）移到 `~/Unity-agent-links-<时间>/`，保留原目录结构。实体技能、系统文件和其他来源的无关入口保持原样。需要撤回时，先确认原位空闲，再将备份联接移回对应目录。不要递归删除联接。
 
-遇到 `Conflict` 时先核对同名项，合并要保留的差异后使用 `--repair --adopt` 备份并切换。用户角色目录存在其他角色时脚本会停止。验收时 `--check` 应报告 17 个联接（12 个技能、4 个角色目录、1 个仓库内部联接），待修改、冲突和待归档均为 0。新开会话刷新技能列表。只有 `USER_SKILLS` 中列出的技能才会联接到用户目录。
+遇到 `Conflict` 时先核对同名项，合并要保留的差异后使用 `--repair --adopt` 备份并切换。用户角色目录存在其他角色时脚本会停止。验收时 `--check` 应报告 21 个链接（12 个用户技能、4 个角色目录、4 个个人指令文件、1 个仓库内部链接），待修改、冲突和待归档均为 0。新开会话刷新技能列表。只有 `USER_SKILLS` 中列出的技能才会联接到用户目录。
 
 | 客户端 | 用户级角色目录 | 用户级 Skill 入口 |
 |---|---|---|

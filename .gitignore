@@ -1,0 +1,8 @@
+# T3-FullStack 工作产物中的二进制/索引，不入库
+/T3-FullStack/.validation/880498-0c5f395a1c58/mixed/
+/T3-FullStack/.validation/880498-0c5f395a1c58/probe.exe
+/T3-FullStack/.validation/880498-0c5f395a1c58/probe.obj
+
+# 工作区运行时状态，不入库
+/T3-FullStack/.claude/state.json
+/T3-FullStack/.claude/state.json.tmp

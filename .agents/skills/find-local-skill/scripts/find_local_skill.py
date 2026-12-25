@@ -10,8 +10,19 @@ from pathlib import Path
 
 try:
     import yaml
-except ModuleNotFoundError:
-    sys.exit("find-local-skill requires PyYAML in the Python environment.")
+except ModuleNotFoundError as error:
+    if error.name != "yaml":
+        raise
+    # Sandboxed interpreters may not see packages in the user site directory.
+    # Use only a deliberately provisioned user location, never the workspace.
+    deps = Path.home() / ".agents" / "find-local-skill-deps"
+    if not (deps / "yaml" / "__init__.py").is_file():
+        sys.exit(f"find-local-skill requires PyYAML in this interpreter or in {deps}.")
+    sys.path.append(str(deps))
+    try:
+        import yaml
+    finally:
+        sys.path.pop()
 
 
 def read_settings(path: Path) -> tuple[Path, set[str]]:

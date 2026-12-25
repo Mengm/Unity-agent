@@ -30,8 +30,10 @@ class Clients(unittest.TestCase):
                     for skill in roles[name][0].get("skills", {}):
                         self.assertIn("- " + skill + "：", body)
                 elif client == "antigravity":
-                    self.assertEqual(meta["commandExecutionPolicy"], "off")
-                    self.assertNotIn("run_command", meta["tools"])
+                    self.assertNotIn("commandExecutionPolicy", meta)
+                    self.assertIn("run_command", meta["tools"])
+                    self.assertNotIn("edit_file", meta["tools"])
+                    self.assertNotIn("write_file", meta["tools"])
                     self.assertNotIn("skills", meta)
                     for skill in gen.client_agents.SPECIALISTS[name]:
                         self.assertIn(skill, body)
@@ -71,15 +73,43 @@ class Clients(unittest.TestCase):
         for name in links.RETIRED:
             self.assertFalse((gen.SKILLS / name / "SKILL.md").exists())
 
-    def test_minimal_role_routes(self):
+    def test_role_specific_routes(self):
         roles = gen.read_roles()
-        outputs = dict(gen.outputs(roles, False))
-        self.assertEqual({path.parent.relative_to(gen.ROOT).as_posix() for path in outputs},
-                         {'.codex/agents', '.claude/agents', '.gemini/agents', 'antigravity/agents'})
-        for meta, body in roles.values():
-            self.assertFalse(meta.get("skills") or meta.get("optional_skills"))
+        primary = {
+            "unity_architect": "unity-plan-review",
+            "unity_crash_engineer": "unity-gpu-hang-diagnosis",
+            "unity_developer": "build-win",
+            "unity_tester": "unity-engine-test",
+            "unity_performance_engineer": "analysis-profiler-data",
+            "unity_rendering_investigator": "rdc-cli",
+            "unity_vcs_engineer": "resolving-merge-conflicts",
+        }
+        self.assertEqual(set(roles), set(primary))
+        for name, (meta, body) in roles.items():
+            routes = {**meta["skills"], **meta.get("optional_skills", {})}
+            self.assertIn(primary[name], routes)
+            self.assertFalse(any(key.startswith("qa-") for key in routes))
             for client in ("codex", "claude", "gemini", "antigravity"):
-                self.assertEqual(gen.instructions(meta, body, client, False), body)
+                prompt = gen.instructions(meta, body, client, False)
+                actual = [line[2:] for line in prompt.splitlines() if line.startswith("- ")]
+                self.assertEqual(actual, [f"{key}：{value}" for key, value in routes.items()])
+                self.assertNotIn(gen.ROOT.as_posix(), prompt)
+        self.assertEqual(gen.instructions({}, "plain", "codex", False), "plain")
+
+    @patch.dict(os.environ, CODEX_HOME="", CLAUDE_CONFIG_DIR="")
+    def test_codex_only_install(self):
+        roles = gen.read_roles()
+        project = dict(gen.outputs(roles, False))
+        self.assertEqual({p.parent.relative_to(gen.ROOT).as_posix() for p in project},
+                         {'.codex/agents', '.claude/agents', '.gemini/agents', 'antigravity/agents'})
+        with tempfile.TemporaryDirectory() as tmp, patch.object(Path, "home", return_value=Path(tmp)):
+            combined = dict(gen.outputs(roles, False, codex_user=True))
+            self.assertEqual({p: combined[p] for p in project}, project)
+            personal = combined.keys() - project.keys()
+            self.assertEqual(personal, {Path(tmp) / ".codex/agents" / f"{name}.toml" for name in roles})
+            for p in personal:
+                self.assertIn(gen.SKILLS.as_posix() + "/<技能名>/SKILL.md", combined[p])
+                self.assertIn("find-local-skill", combined[p])
 
 
 @unittest.skipUnless(os.name == "nt", "NTFS junctions")
@@ -146,36 +176,57 @@ class Junctions(unittest.TestCase):
         self.assertEqual((self.a / "local.txt").read_text(), "keep")
         foreign.rmdir()
 
-    def test_setup_without_bot_only_installs_claude_agents(self):
+    def test_setup_installs_all_four_clients_unified(self):
         config = self.home / "Claude profile"
         agents = config / "agents"
         source = links.ROOT / ".claude/agents"
         personal = config / "skills/personal/SKILL.md"
         personal.parent.mkdir(parents=True)
         personal.write_text("keep")
-        env = dict(os.environ, USERPROFILE=str(self.home), CLAUDE_CONFIG_DIR=str(config), JNPM_ORCA_BOT="")
+        env = dict(os.environ, USERPROFILE=str(self.home), CLAUDE_CONFIG_DIR=str(config),
+                   CODEX_HOME="", JNPM_ORCA_BOT="")
+        targets = [
+            (agents, source),
+            (self.home / ".codex/agents", links.ROOT / ".codex/agents"),
+            (self.home / ".gemini/agents", links.ROOT / ".gemini/agents"),
+            (self.home / ".gemini/config/agents", links.ROOT / "antigravity/agents"),
+            (config / "CLAUDE.md", links.ROOT / ".claude/CLAUDE.md"),
+            (self.home / ".codex/AGENTS.md", links.ROOT / ".codex/AGENTS.md"),
+            (self.home / ".gemini/GEMINI.md", links.ROOT / ".gemini/GEMINI.md"),
+            (self.home / ".gemini/config/GEMINI.md", links.ROOT / "antigravity/GEMINI.md"),
+        ]
+        for dst, _ in targets:
+            if dst.name.endswith(".md"):
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                dst.write_text("stale", encoding="utf-8")
+        self.addCleanup(self.detach_links, targets)
 
         def setup(*args, expected=0):
             result = subprocess.run([env['COMSPEC'], '/d', '/c', str(links.ROOT / 'setup.bat'), *args],
                                     cwd=self.home, env=env, capture_output=True, timeout=30)
             self.assertEqual(result.returncode, expected, (result.stdout, result.stderr))
 
-        try:
-            setup()
-            setup('--check', '--skip-cli', expected=1)
-            setup('--apply', '--adopt', expected=2)
-            self.assertFalse(os.path.lexists(agents))
-            setup('--apply', '--skip-cli')
-            setup('--check', '--skip-cli')
-            setup('--apply', '--skip-cli')
-            self.assertTrue(links.matches(agents, source))
-            self.assertEqual({p.stem for p in agents.glob('*.md')}, gen.ROLES | {'unity_reviewer', 'unity_goal_setter'})
-            self.assertEqual(personal.read_text(), 'keep')
-            self.assertFalse((self.home / '.codex').exists())
-            self.assertFalse((self.home / '.gemini').exists())
-        finally:
-            if links.matches(agents, source):
-                agents.rmdir()
+        setup('--check', '--skip-cli', expected=1)
+        setup('--apply', '--skip-cli', expected=1)
+        self.assertEqual((config / "CLAUDE.md").read_text(encoding="utf-8"), "stale")
+        setup('--apply', '--adopt', '--skip-cli')
+        for dst, src in targets:
+            self.assertTrue(links.same_link(dst, src), dst)
+        self.assertEqual({p.stem for p in agents.glob('*.md')}, gen.ROLES | {'unity_reviewer', 'unity_goal_setter'})
+        self.assertEqual(personal.read_text(), 'keep')
+        setup('--check', '--skip-cli')
+        setup('--apply', '--adopt', '--skip-cli')
+        self.assertEqual(next(self.home.glob("Unity-agent-links-*/Claude profile/CLAUDE.md")).read_text(encoding="utf-8"), "stale")
+
+    def detach_links(self, targets):
+        for dst, src in targets:
+            if links.same_link(dst, src):
+                if src.is_dir():
+                    dst.rmdir()
+                else:
+                    dst.unlink()
+            elif os.path.lexists(dst) and not dst.is_dir():
+                dst.unlink()
 
     @patch.dict(os.environ, CLAUDE_CONFIG_DIR='')
     def test_claude_only_never_adopts_or_archives(self):

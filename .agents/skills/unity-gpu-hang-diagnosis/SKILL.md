@@ -1,6 +1,6 @@
 ---
 name: unity-gpu-hang-diagnosis
-description: Diagnose Unity Windows D3D12 GPU hangs, TDR, DEVICE_HUNG/DEVICE_REMOVED, and DXR DispatchRays/MMU_FAULT crashes using logs, matched dumps, submission records, and resource residency/lifetime evidence. Use when a crash is reproducible but its cause remains unknown, validation is silent, or a proposed GPU hang fix needs causal verification. Includes GPU 挂起、设备丢失、光追崩溃、BLAS 驻留排查. Excludes ordinary CPU-only hangs, Android native crashes, and visual artifacts without a GPU fault.
+description: Diagnose Unity Windows D3D12 GPU hangs, TDR, DEVICE_HUNG/DEVICE_REMOVED, and DXR DispatchRays/MMU_FAULT crashes using logs, matched dumps, submission records, and resource residency/lifetime evidence. Use when a crash is reproducible but its cause remains unknown, validation is silent, or a proposed GPU hang fix needs causal verification. Includes GPU 挂起、设备丢失 (Device Lost)、光追崩溃、BLAS 驻留排查. Excludes ordinary CPU-only hangs, Android native crashes, and visual artifacts without a GPU fault.
 ---
 
 # Unity GPU 挂起排查

@@ -1,6 +1,6 @@
 ---
 name: unity-engine-test
-description: 验证 Unity 引擎 C++ 修复、运行 NativeTests、解析 UTP 事件、核对候选版本和实际产物、汇总独立回归证据。适用于开发自测和独立复测，含真实数据负对照与运行时验收。
+description: Unity 引擎测试与回归测试。验证 C++ 修复、竞态复现、红绿验证和修复前后对照。运行 NativeTests、解析 UTP 事件，核对候选及产物，区分开发自测、独立复测与运行时验收。
 ---
 
 # Unity 引擎测试

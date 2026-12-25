@@ -6,10 +6,7 @@ subagent: true
 model: inherit
 tools:
   - read_file
-  - list_dir
-  - find_by_name
-  - grep_search
-commandExecutionPolicy: "off"
+  - run_command
 skills:
   - skills/unity-plan-review
   - skills/unity-code-review

@@ -28,6 +28,16 @@ def matches(path, target):
     )
 
 
+def file_matches(path, target):
+    return (linked(path) and path.is_symlink() and path.is_file()
+            and path.lstat().st_reparse_tag == stat.IO_REPARSE_TAG_SYMLINK
+            and path.resolve() == target.resolve())
+
+
+def same_link(path, target):
+    return matches(path, target) if target.is_dir() else file_matches(path, target)
+
+
 def clients(home):
     codex = Path(os.environ.get("CODEX_HOME") or home / ".codex").expanduser().absolute()
     claude = Path(os.environ.get("CLAUDE_CONFIG_DIR") or home / ".claude").expanduser().absolute()
@@ -62,12 +72,24 @@ def claude_agents(home):
     return [(claude / "agents", source)]
 
 
+def profiles(home):
+    """User-level instruction files for each client, linked back to this repository."""
+    codex, claude, gemini = clients(home)
+    return [
+        (claude / "CLAUDE.md", ROOT / ".claude/CLAUDE.md"),
+        (codex / "AGENTS.md", ROOT / ".codex/AGENTS.md"),
+        (gemini / "GEMINI.md", ROOT / ".gemini/GEMINI.md"),
+        (gemini / "config/GEMINI.md", ROOT / "antigravity/GEMINI.md"),
+    ]
+
+
 def layout(home):
     codex, claude, gemini = clients(home)
     for client, dest in ((".codex", codex), (".claude", claude), (".gemini", gemini),
                          ("antigravity", gemini / "config")):
         yield dest / "agents", ROOT / client / "agents"
     yield ROOT / ".claude/skills", SKILLS
+    yield from profiles(home)
     for name in USER_SKILLS:
         if not (SKILLS / name / "SKILL.md").is_file():
             raise ValueError(f"Missing required skill: {name}")
@@ -104,21 +126,24 @@ def inspect(home, pairs):
         if dst in seen:
             raise ValueError(f"Duplicate destination: {dst}")
         seen.add(dst)
-        if not src.is_dir() or src.resolve() != src or not src.is_relative_to(ROOT):
+        if not (src.is_dir() or src.is_file()) or src.resolve() != src or not src.is_relative_to(ROOT):
             raise ValueError(f"Missing or redirected source: {src}")
         if dst.parent.resolve() != dst.parent or (dst != ROOT / ".claude/skills" and
                 (not dst.is_relative_to(home) or dst.is_relative_to(ROOT))):
             raise ValueError(f"Unsafe or redirected destination: {dst}")
-        if matches(dst, src):
+        if same_link(dst, src):
             continue
         exists = os.path.lexists(dst)
         if exists and not linked(dst):
-            if not dst.is_dir() or dst == ROOT / ".claude/skills":
+            if src.is_dir():
+                if not dst.is_dir() or dst == ROOT / ".claude/skills":
+                    raise ValueError(f"Unexpected object: {dst}")
+                if dst.name == "agents":
+                    unknown = {p.name for p in dst.iterdir()} - {p.name for p in src.iterdir()}
+                    if unknown:
+                        raise ValueError(f"Preserve unrelated agents in {dst}: {sorted(unknown)}")
+            elif not dst.is_file():
                 raise ValueError(f"Unexpected object: {dst}")
-            if dst.name == "agents":
-                unknown = {p.name for p in dst.iterdir()} - {p.name for p in src.iterdir()}
-                if unknown:
-                    raise ValueError(f"Preserve unrelated agents in {dst}: {sorted(unknown)}")
         yield dst, src, exists
 
 
@@ -130,9 +155,17 @@ def install(home, plan, retire=()):
     done = []
     moved = []
     try:
+        validated = []
         for dst, src in retire:
             if (dst.parent.resolve() != dst.parent or not dst.is_relative_to(home)
                     or dst.is_relative_to(ROOT) or not owned_skill_link(dst, src)):
+                raise ValueError(f"Junction changed: {dst}")
+            validated.append((dst, src, os.readlink(dst)))
+        retiring = {dst for dst, _, _ in validated}
+        # A link pointing at another retiring link must move first, while the target still resolves.
+        validated.sort(key=lambda item: Path(item[2].removeprefix("\\\\?\\")) in retiring, reverse=True)
+        for dst, src, target in validated:
+            if os.readlink(dst) != target:
                 raise ValueError(f"Junction changed: {dst}")
             saved = backup / dst.relative_to(home)
             saved.parent.mkdir(parents=True, exist_ok=True)
@@ -140,7 +173,7 @@ def install(home, plan, retire=()):
                 raise ValueError(f"Redirected backup: {saved}")
             dst.rename(saved)
             moved.append((dst, saved))
-            if not owned_skill_link(saved, src):
+            if os.readlink(saved) != target:
                 raise ValueError(f"Failed backup verification: {saved}")
         for dst, src, exists in plan:
             if list(inspect(home, [(dst, src)])) != [(dst, src, exists)]:
@@ -154,13 +187,19 @@ def install(home, plan, retire=()):
                     raise ValueError(f"Redirected backup: {saved}")
                 dst.rename(saved)
             done.append((dst, src, saved))
-            CreateJunction(str(src), str(dst))
-            if not matches(dst, src):
+            if src.is_dir():
+                CreateJunction(str(src), str(dst))
+            else:
+                os.symlink(str(src), str(dst))
+            if not same_link(dst, src):
                 raise ValueError(f"Failed verification: {dst}")
     except BaseException:
         for dst, src, saved in reversed(done):
-            if matches(dst, src):
-                dst.rmdir()  # Unlink the junction only. Never recurse into its target.
+            if same_link(dst, src):
+                if src.is_dir():
+                    dst.rmdir()  # Unlink the junction only. Never recurse into its target.
+                else:
+                    dst.unlink()
             if saved and not os.path.lexists(dst):
                 saved.rename(dst)
         for dst, saved in reversed(moved):
@@ -194,7 +233,7 @@ def main(argv=None):
     plan = list(inspect(home, pairs))
     retire = [] if args.claude_agents else list(obsolete(home, pairs))
     conflicts = [dst for dst, _, exists in plan if exists]
-    print(f"{len(pairs)} junctions, {len(plan)} to change, {len(conflicts)} conflicts, {len(retire)} to archive")
+    print(f"{len(pairs)} links, {len(plan)} to change, {len(conflicts)} conflicts, {len(retire)} to archive")
     bot = install_bot_skill.plan(home) if args.with_bot or not args.claude_agents else None
     if not args.install:
         for dst, src, exists in plan:

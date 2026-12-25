@@ -134,6 +134,44 @@ class BotFinder(unittest.TestCase):
             with self.subTest(words=words):
                 self.assertEqual(names(*words)[:1], ["jnfs-package-inspect"])
 
+    def test_engine_queries(self):
+        queries = {
+            "红绿验证": "unity-engine-test",
+            "回归测试": "unity-engine-test",
+            "Unity NativeTests": "unity-engine-test",
+            "修复 竞态 红绿验证": "unity-engine-test",
+            "方案评审": "unity-plan-review",
+            "Unity 方案评审": "unity-plan-review",
+            "并发 死锁": "unity-plan-review",
+            "代码评审": "unity-code-review",
+            "Unity 代码评审": "unity-code-review",
+            "性能对比": "analysis-profiler-data",
+            "并行提交": "unity-parallel-submit-pass",
+            "GPU 挂起": "unity-gpu-hang-diagnosis",
+            "设备丢失": "unity-gpu-hang-diagnosis",
+            "Device Lost": "unity-gpu-hang-diagnosis",
+        }
+        for words, expected in queries.items():
+            with self.subTest(words=words):
+                raw = subprocess.check_output(
+                    [*finder.command(self.workspace), "shared", "--keywords", *words.split()],
+                    env=self.env, encoding="utf-8", timeout=30)
+                self.assertEqual([hit["name"] for hit in json.loads(raw)][:1], [expected])
+
+    def test_finder_without_site_packages(self):
+        # Exercise the real standalone entry point without installing dependencies.
+        import yaml
+        script = finder.ROOT / ".agents/skills/find-local-skill/scripts/find_local_skill.py"
+        command = [sys.executable, "-I", "-S", "-B", "-X", "utf8", str(script),
+                   "--keywords", "红绿验证"]
+        missing = subprocess.run(command, env=self.env, capture_output=True, timeout=30)
+        self.assertNotEqual(missing.returncode, 0)
+        self.assertIn(b"requires PyYAML", missing.stderr)
+        deps = self.home / ".agents/find-local-skill-deps/yaml"
+        shutil.copytree(Path(yaml.__file__).parent, deps, ignore=shutil.ignore_patterns("__pycache__"))
+        hits = json.loads(subprocess.check_output(command, env=self.env, timeout=30))
+        self.assertEqual(hits[0]["name"], "unity-engine-test")
+
     def test_shadowing_policy_and_scope(self):
         shared = self.home / ".agents/skills"
         for rel in ["tools/orca/find_skill.py", ".agents/skills/find-local-skill/scripts/find_local_skill.py"]:

@@ -11,7 +11,7 @@ SPECIALISTS = {
 
 ROOT = Path(__file__).resolve().parents[1]
 SPECIAL = ROOT / ".agents/agents/antigravity"
-READ = ["read_file", "list_dir", "find_by_name", "grep_search"]
+READ = ["read_file", "run_command"]
 
 
 def specialists(document):
@@ -20,7 +20,7 @@ def specialists(document):
     for name in SPECIALISTS:
         path = SPECIAL / (name + ".md")
         meta, body = document(path)
-        if (meta.get("name") != name or not body or meta.get("commandExecutionPolicy") != "off"
+        if (meta.get("name") != name or not body
                 or meta.get("tools") != READ or not meta.get("subagent") or not meta.get("mainAgent")
                 or meta.get("skills") != ["skills/" + s for s in SPECIALISTS[name]]):
             raise ValueError(f"Invalid read-only role or skill bindings: {path}")
@@ -37,10 +37,8 @@ def render(meta, body, client, marker, instructions):
     fields = {"name": meta["name"], "description": meta["description"], "model": "inherit"}
     if client == "antigravity":
         fields.update(mainAgent=True, subagent=True, tools=READ.copy())
-        if meta["name"] == "unity_architect":
-            fields["commandExecutionPolicy"] = "off"
-        else:
-            fields["tools"].extend(["run_command", "edit_file", "write_file"])
+        if meta["name"] != "unity_architect":
+            fields["tools"].extend(t for t in ("edit_file", "write_file") if t not in fields["tools"])
     elif meta["name"] == "unity_architect":
         fields["tools"] = ["read_file", "list_directory", "glob", "grep_search"]
     prompt = instructions(meta, body, client, False)

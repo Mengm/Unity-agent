@@ -1,6 +1,6 @@
 ---
 name: analysis-profiler-data
-description: Unity Profiler .data 文件性能分析。解析二进制采样数据，生成性能报告和卡顿帧分析，以专家视角给出优化建议并写入飞书文档。触发场景 (1) 分析 Profiler .data 文件 (2) 卡顿/掉帧分析 (3) Unity 性能优化建议 (4) 用户提供 .data 文件路径。即使没有明确说 profiler，只要涉及 Unity 性能数据文件分析都应触发。
+description: Unity Profiler .data 文件离线性能分析和性能对比。解析采样、卡顿帧和掉帧，生成优化建议。适用于已有数据文件，实时抓取另选采样工具。仅在用户要求时写入飞书文档。
 ---
 
 # Unity Profiler .data 性能分析
@@ -127,7 +127,7 @@ python "$SKILL_DIR/scripts/frame_analysis.py" "<path_to.data>" \
 
 ### Step 5: 写入飞书文档
 
-分析完成后，**必须**使用 feishu-doc skill 创建飞书文档并写入完整分析报告。文档标题格式：`"<数据文件名> Profiler 性能分析报告"`。
+默认直接返回分析结果。仅在用户要求写入飞书时，使用可用的飞书文档工具创建或更新获授权的报告。文档标题格式：`"<数据文件名> Profiler 性能分析报告"`。
 
 报告结构建议：
 1. 总体概览（设备/场景/帧数/目标帧率）

@@ -102,11 +102,11 @@ def instructions(meta, body, client, user):
     else:
         project = "antigravity" if client == "antigravity" else f".{client}"
         location = f"从 {project}/agents 真实目录向上两级，查 .agents/skills/<技能名>/SKILL.md"
-    lines = [body, "", f"按需读取技能（{location}），遵守项目规则和授权范围。"]
+    lines = [body, "", f"仅按当前步骤选读（{location}）。遵守项目规则、禁用设置、工具限制和授权。未覆盖时按需用 find-local-skill。"]
     for name, condition in skills.items():
         lines.append(f"- {name}：{condition}")
     if optional:
-        lines.extend(["", "可选技能按安装情况使用，可在本机 ~/.codex/skills 下查找。缺失时说明证据缺口。", ""])
+        lines.extend(["", "可选技能从目标工作区和客户端可用列表查找，缺失时说明影响。", ""])
         for name, condition in optional.items():
             lines.append(f"- {name}：{condition}")
     return "\n".join(lines)
@@ -156,7 +156,7 @@ def claude_readonly(name):
     return source.name, f"---\n{marker}\n{header}---\n\n{body}\n"
 
 
-def outputs(roles, install_user):
+def outputs(roles, install_user, *, codex_user=False):
     yield from client_agents.specialists(document)
     readonly_roles = [claude_readonly(name) for name in CLAUDE_READONLY]
     for client, base in (("gemini", ROOT / ".gemini"), ("antigravity", ROOT / "antigravity")):
@@ -165,7 +165,7 @@ def outputs(roles, install_user):
     for client, suffix, config_var in (("codex", ".toml", "CODEX_HOME"), ("claude", ".md", "CLAUDE_CONFIG_DIR")):
         project = ROOT / f".{client}"
         locations = [(project, False)]
-        if install_user:
+        if install_user or (codex_user and client == "codex"):
             home = Path(os.environ.get(config_var) or Path.home() / f".{client}").expanduser()
             if home.resolve() == project.resolve():
                 raise ValueError(f"{config_var} overlaps the project")
@@ -194,7 +194,9 @@ def write_file(path, content):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="Report missing or outdated output without writing")
-    parser.add_argument("--install-user", action="store_true", help="Also generate Codex and Claude user copies. For four-client junctions use install_links.py")
+    install = parser.add_mutually_exclusive_group()
+    install.add_argument("--install-codex-user", action="store_true", help="Also generate personal Codex roles only")
+    install.add_argument("--install-user", action="store_true", help="Also generate Codex and Claude user copies. For four-client junctions use install_links.py")
     args = parser.parse_args()
     if args.check:
         from check_skill_paths import check
@@ -203,7 +205,7 @@ def main():
             raise ValueError("\n".join(errors))
     roles = read_roles()
     changes = {}
-    for path, expected in outputs(roles, args.install_user):
+    for path, expected in outputs(roles, args.install_user, codex_user=args.install_codex_user):
         if path.resolve() != path.absolute():
             raise ValueError(f"Refusing to replace linked output: {path}")
         old = path.read_bytes() if path.exists() else None

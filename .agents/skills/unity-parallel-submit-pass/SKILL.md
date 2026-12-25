@@ -1,11 +1,11 @@
 ---
 name: unity-parallel-submit-pass
-description: Scan Unity render-pipeline C# Passes for operations that prevent parallel submit, especially CommandBuffer.SetBufferData, and refactor safe candidates across Passes while preserving GPU order and buffer lifetimes. Use Profiler captures when available to prioritize and verify changes.
+description: 检查 Unity 渲染管线 C# Pass 的并行提交资格和阻塞点。Scan Unity render-pipeline C# Passes for operations that prevent parallel submit, especially CommandBuffer.SetBufferData, and refactor safe candidates across Passes while preserving GPU order and buffer lifetimes. Use Profiler captures when available to prioritize and verify changes.
 ---
 
 # Unity Parallel Submit Pass
 
-Use this workflow to **inspect and improve pipeline C# code** so eligible Passes can submit in parallel. The main deliverable is source changes across the requested Passes. A source scan identifies candidates; it does not by itself prove that a Pass currently runs on the render thread or will move to a job.
+Use this workflow to **inspect and improve pipeline C# code** so eligible Passes can submit in parallel. For inspection alone, report candidates without editing. Change only the requested Passes when implementation is authorized. A source scan identifies candidates; it does not by itself prove that a Pass currently runs on the render thread or will move to a job.
 
 ## 1. Scan the pipeline source
 
