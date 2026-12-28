@@ -25,7 +25,7 @@ T3 PC 追溯时从 ADP 的 `alfred_identity` 取得候选，核对响应中的 `
 
 Use Alfred OpenAPI first for build status, logs, and artifacts. The [Alfred OpenAPI manual](https://bytedance.larkoffice.com/docx/JVxzdIjljo2h9Wx4I1ycGEBcnvf) documents the production API at `https://api.jn.bytedance.net/alfred` and Basic authentication with the Alfred username and token. `scripts/alfred-get.ps1` sends the credential only to this HTTPS origin and refuses redirects.
 
-The helper reads only the current Windows user’s DPAPI-protected `alfred` entry in `~/.agents/credentials/unity-workflow.json`. For initial setup or migration, follow [workflow credentials](../jnpm-cli/references/credentials.md).
+The helper reads only `alfred.credential.json` (`username` and `token`) in this skill directory. For initial setup or migration, follow [workflow credentials](../jnpm-cli/references/credentials.md).
 
 Keep tokens out of shell arguments, URLs, logs, and version control. If the API has no access to a requested Jenkins Workspace file or a UI-only view, use the user's authenticated browser session. Use documented browser controls for that session.
 

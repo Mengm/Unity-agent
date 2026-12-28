@@ -53,7 +53,7 @@ python -B -X utf8 $d bot collect                # 仅对账一次，不启动目
 
 ## 真实 JNPM 待投递队列预览
 
-在仓库根目录用同一个 Python 3.11+ 安装依赖、检查当前 Windows 用户的加密凭据并预览。缺少凭据时按[凭据说明](../../.agents/skills/jnpm-cli/references/credentials.md)配置。
+在仓库根目录用同一个 Python 3.11+ 安装依赖、检查 Skill 目录下的明文凭据并预览。缺少凭据时按[凭据说明](../../.agents/skills/jnpm-cli/references/credentials.md)配置。
 
 ```powershell
 python -m pip install -r .agents/skills/jnpm-cli/requirements.txt

@@ -12,7 +12,7 @@ root = Path(__file__).resolve().parents[1]
 
 def build(target):
     if sys.platform != "win32":
-        raise SystemExit("Build on Windows with PyInstaller, pywin32 and the runtime requirements.")
+        raise SystemExit("Build on Windows with PyInstaller and the runtime requirements.")
     target = target.resolve()
     if target.exists():
         raise SystemExit("Choose a new output filename.")

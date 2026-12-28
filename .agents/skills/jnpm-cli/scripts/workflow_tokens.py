@@ -1,4 +1,4 @@
-"""Manage the Windows user's JN workflow credentials. No secret-valued CLI arguments."""
+"""Manage the plaintext JN workflow credentials kept in each skill directory. No secret-valued CLI arguments."""
 import argparse
 import base64
 import getpass
@@ -9,58 +9,80 @@ import re
 import sys
 import tempfile
 
-STORE = Path.home() / ".agents" / "credentials" / "unity-workflow.json"
 NAMES = ("alfred", "adp", "jnpm")
+SKILL_DIRS = {"alfred": "alfred-issue-analysis", "adp": "download-install-apk", "jnpm": "jnpm-cli"}
+
+
+def credential_path(name):
+    if name not in NAMES:
+        raise ValueError("Unknown credential")
+    if getattr(sys, "frozen", False):
+        root = Path(sys.executable).resolve().parent
+    else:
+        root = Path(__file__).resolve().parents[2] / SKILL_DIRS[name]
+    return root / f"{name}.credential.json"
 
 
 def validate(name, value):
     if name not in NAMES or not isinstance(value, str) or not value.strip() or any(c in value for c in "\r\n\0"):
         raise ValueError("Invalid credential")
     if name == "alfred":
-        user, _, token = base64.b64decode(value, validate=True).partition(b":")
+        try:
+            decoded = base64.b64decode(value, validate=True)
+        except Exception:
+            raise ValueError("Invalid Alfred credentials") from None
+        user, _, token = decoded.partition(b":")
         if not user or not token or b"\n" in token or b"\r" in token:
             raise ValueError("Invalid Alfred credentials")
     return value
 
 
-def read_config():
-    if not STORE.exists():
-        return {}
-    config = json.loads(STORE.read_text(encoding="utf-8-sig"))
-    if config.get("version") != 1 or not isinstance(config.get("protected"), dict):
-        raise ValueError("Unknown workflow credential format")
-    return config["protected"]
+def to_record(name, value):
+    if name == "alfred":
+        user, _, token = base64.b64decode(value, validate=True).decode("utf-8").partition(":")
+        return {"username": user, "token": token}
+    return {"token": value}
+
+
+def from_record(name, data):
+    if not isinstance(data, dict):
+        raise ValueError("Invalid credential file")
+    if name == "alfred":
+        user, token = data.get("username"), data.get("token")
+        if not isinstance(user, str) or not isinstance(token, str):
+            raise ValueError("Invalid Alfred credentials")
+        value = base64.b64encode((user + ":" + token).encode("utf-8")).decode("ascii")
+    else:
+        value = data.get("token")
+    return validate(name, value)
 
 
 def read_token(name):
     try:
-        import win32crypt
-        encrypted = base64.b64decode(read_config()[name], validate=True)
-        raw = win32crypt.CryptUnprotectData(encrypted, None, None, None, 1)[1]
-        return validate(name, raw.decode("utf-8"))
+        path = credential_path(name)
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
+        return from_record(name, data)
     except Exception:
-        raise RuntimeError(f"{name} Token unavailable. Install requirements and run workflow_tokens.py status or set {name}.") from None
+        raise RuntimeError(f"{name} Token unavailable. Run jnpm credentials set {name}.") from None
 
 
 def save(values, replace=False):
-    import win32crypt
-    existing = read_config()
     for name, value in values.items():
-        raw = validate(name, value).encode("utf-8")
-        if name in existing and not replace:
+        validate(name, value)
+        path = credential_path(name)
+        if path.exists() and not replace:
             if read_token(name) == value:
                 continue
             raise ValueError(f"{name} already configured. Use --replace to rotate it.")
-        blob = win32crypt.CryptProtectData(raw, None, None, None, None, 1)
-        existing[name] = base64.b64encode(blob).decode("ascii")
-    STORE.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=STORE.parent, delete=False) as f:
-        tmp = Path(f.name)
-        json.dump({"version": 1, "protected": existing}, f)
-    try:
-        os.replace(tmp, STORE)
-    finally:
-        tmp.unlink(missing_ok=True)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=path.parent, delete=False) as f:
+            tmp = Path(f.name)
+            json.dump(to_record(name, value), f, ensure_ascii=False)
+            f.write("\n")
+        try:
+            os.replace(tmp, path)
+        finally:
+            tmp.unlink(missing_ok=True)
 
 
 def from_source(name, path):
@@ -79,53 +101,6 @@ def from_source(name, path):
     return text
 
 
-def write_key(path, key):
-    # Create the recovery key with an owner-only DACL before writing any key bytes.
-    import win32api
-    import win32con
-    import win32file
-    import win32security as sec
-    import pywintypes
-    sid = sec.GetTokenInformation(sec.OpenProcessToken(win32api.GetCurrentProcess(), win32con.TOKEN_QUERY), sec.TokenUser)[0]
-    acl = sec.ACL()
-    acl.AddAccessAllowedAce(sec.ACL_REVISION, win32con.GENERIC_ALL, sid)
-    attrs = pywintypes.SECURITY_ATTRIBUTES()
-    attrs.SECURITY_DESCRIPTOR.SetSecurityDescriptorDacl(1, acl, 0)
-    attrs.SECURITY_DESCRIPTOR.SetSecurityDescriptorControl(0x1000, 0x1000)  # SE_DACL_PROTECTED
-    handle = win32file.CreateFile(str(path), win32con.GENERIC_WRITE, 0, attrs,
-                                  win32con.CREATE_NEW, win32con.FILE_ATTRIBUTE_NORMAL, None)
-    try:
-        win32file.WriteFile(handle, key)
-    finally:
-        handle.Close()
-
-
-def transfer(args):
-    from cryptography.fernet import Fernet
-    bundle, keyfile = args.bundle.resolve(), args.key.resolve()
-    if args.action == "export":
-        if bundle.exists() or keyfile.exists() or bundle.parent == keyfile.parent:
-            raise ValueError("Use new files in separate folders for the bundle and recovery key.")
-        if any((p / ".git").is_file() or (p / ".git/HEAD").is_file()
-               for path in (bundle, keyfile) for p in path.parents):
-            raise ValueError("Export outside the repository.")
-        values = {name: read_token(name) for name in read_config()}
-        if not values:
-            raise ValueError("No configured tokens")
-        key = Fernet.generate_key()
-        ciphertext = Fernet(key).encrypt(json.dumps(values).encode())
-        with bundle.open("xb") as out:
-            out.write(ciphertext)
-        write_key(keyfile, key)
-    else:
-        data = Fernet(keyfile.read_bytes().strip()).decrypt(bundle.read_bytes())
-        values = json.loads(data)
-        if not isinstance(values, dict) or not values or not set(values).issubset(NAMES):
-            raise ValueError("Invalid migration bundle")
-        save(values, args.replace)
-    print(args.action, ", ".join(sorted(values)))
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="action", required=True)
@@ -133,23 +108,16 @@ def main():
     edit = commands.add_parser("set")
     edit.add_argument("name", choices=NAMES)
     edit.add_argument("--from-file", type=Path, help="Explicit migration source")
-    for action in ("export", "import"):
-        x = commands.add_parser(action)
-        x.add_argument("--bundle", type=Path, required=True)
-        x.add_argument("--key", type=Path, required=True)
-        if action == "import":
-            x.add_argument("--replace", action="store_true")
     edit.add_argument("--replace", action="store_true")
     args = parser.parse_args()
     if args.action == "status":
-        config = read_config()
         for name in NAMES:
-            if name not in config:
+            if not credential_path(name).exists():
                 print(name, "missing")
             else:
                 read_token(name)
                 print(name, "configured")
-    elif args.action == "set":
+    else:
         if args.from_file:
             value = from_source(args.name, args.from_file)
         else:
@@ -162,8 +130,6 @@ def main():
                 value = base64.b64encode((user + ":" + value).encode()).decode()
         save({args.name: value}, args.replace)
         print(args.name, "configured")
-    else:
-        transfer(args)
 
 
 if __name__ == "__main__":
@@ -172,4 +138,4 @@ if __name__ == "__main__":
     except (RuntimeError, ValueError) as exc:
         sys.exit(str(exc) if type(exc) in (RuntimeError, ValueError) else "Invalid credential data")
     except Exception as exc:
-        sys.exit(f"Credential operation failed ({type(exc).__name__}). Check dependencies, permissions and input files.")
+        sys.exit(f"Credential operation failed ({type(exc).__name__}). Check permissions and input files.")

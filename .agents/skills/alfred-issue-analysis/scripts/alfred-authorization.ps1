@@ -1,16 +1,17 @@
 function Get-AlfredAuthorization {
     $ErrorActionPreference = 'Stop'
+    $credentialPath = Join-Path (Split-Path -Parent $PSScriptRoot) 'alfred.credential.json'
     try {
-        Add-Type -AssemblyName System.Security
-        $store = Join-Path $env:USERPROFILE '.agents/credentials/unity-workflow.json'
-        $config = [IO.File]::ReadAllText($store) | ConvertFrom-Json -ErrorAction Stop
-        if ($config.version -ne 1) { throw 'Unknown credential format' }
-        $blob = [Convert]::FromBase64String($config.protected.alfred)
-        $authorization = [Text.Encoding]::UTF8.GetString([Security.Cryptography.ProtectedData]::Unprotect(
-            $blob, $null, [Security.Cryptography.DataProtectionScope]::CurrentUser))
+        $credential = [IO.File]::ReadAllText($credentialPath) | ConvertFrom-Json -ErrorAction Stop
+        $username = $credential.username
+        $token = $credential.token
     } catch {
-        throw 'Run jnpm credentials set alfred or import the encrypted workflow bundle.'
+        throw 'Run jnpm credentials set alfred or write alfred.credential.json in the skill directory.'
     }
-    if ($authorization -cnotmatch '\A[A-Za-z0-9+/]+={0,2}\z') { throw 'Invalid Alfred credential.' }
-    $authorization
+    if ($username -isnot [string] -or $token -isnot [string] -or
+        [string]::IsNullOrWhiteSpace($username) -or [string]::IsNullOrWhiteSpace($token) -or
+        $username -match '[\r\n:]' -or $token -match '[\r\n]') {
+        throw 'Invalid Alfred credential.'
+    }
+    [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes("${username}:${token}"))
 }

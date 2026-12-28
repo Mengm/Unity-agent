@@ -5,6 +5,7 @@ import io
 import json
 from pathlib import Path
 import runpy
+import shutil
 import sys
 import tempfile
 import unittest
@@ -21,15 +22,27 @@ BASE = "/adp/v1/open-api/projects/apps"
 
 
 class Credentials(unittest.TestCase):
-    @unittest.skipUnless(sys.platform == "win32", "Windows DPAPI")
-    def test_shared_store_in_temporary_home(self):
+    def test_skill_credential_file(self):
         helper = SCRIPT.parents[2] / "jnpm-cli/scripts/workflow_tokens.py"
-        with tempfile.TemporaryDirectory() as folder, patch.object(Path, "home", return_value=Path(folder)):
-            with self.assertRaises(adp.Failure) as failure:
-                adp.token()
+        with tempfile.TemporaryDirectory() as folder:
+            skills = Path(folder) / "skills"
+            script = skills / "adp-issue-analysis/scripts/adp_query.py"
+            script.parent.mkdir(parents=True)
+            shutil.copyfile(SCRIPT, script)
+            helper_copy = skills / "jnpm-cli/scripts/workflow_tokens.py"
+            helper_copy.parent.mkdir(parents=True)
+            shutil.copyfile(helper, helper_copy)
+            (skills / "download-install-apk").mkdir()
+            spec = importlib.util.spec_from_file_location("adp_query_fixture", script)
+            fixture = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(fixture)
+            with self.assertRaises(fixture.Failure) as failure:
+                fixture.token()
             self.assertEqual(failure.exception.status, "permission_denied")
-            runpy.run_path(str(helper))["save"]({"adp": "fixture-adp", "jnpm": "fixture-jnpm"})
-            self.assertEqual(adp.token(), "fixture-adp")
+            runpy.run_path(str(helper_copy))["save"]({"adp": "fixture-adp", "jnpm": "fixture-jnpm"})
+            self.assertEqual(fixture.token(), "fixture-adp")
+            record = skills / "download-install-apk/adp.credential.json"
+            self.assertEqual(json.loads(record.read_text(encoding="utf-8"))["token"], "fixture-adp")
 
 
 def app(number, version="0.0.40", package="0.0.36", hotfix=2):

@@ -32,7 +32,7 @@ py -3 -B -X utf8 $q files --app-id 138255
 
 ## 引擎追溯
 
-在 ADP 查询环境上额外需要 PowerShell（优先 `pwsh`，找不到时使用 `powershell.exe`）、统一凭据库的 Alfred 项和对相关流有读取权限的 `p4` CLI。按[Alfred 追溯步骤](../../alfred-issue-analysis/SKILL.md#t3-windows-引擎-git-revision)只读查询两个构建的详情和指定阶段日志，以及历史流映射、文件和已提交的变更。无需切换工作区、同步文件或下载包体。
+在 ADP 查询环境上额外需要 PowerShell（优先 `pwsh`，找不到时使用 `powershell.exe`）、Alfred Skill 目录的 `alfred.credential.json`和对相关流有读取权限的 `p4` CLI。按[Alfred 追溯步骤](../../alfred-issue-analysis/SKILL.md#t3-windows-引擎-git-revision)只读查询两个构建的详情和指定阶段日志，以及历史流映射、文件和已提交的变更。无需切换工作区、同步文件或下载包体。
 
 ```powershell
 $trace = Join-Path $SkillDir 'scripts/trace_engine_revision.py'

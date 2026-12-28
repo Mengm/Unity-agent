@@ -1,9 +1,6 @@
 # Offline contract tests. Network calls and launches are intercepted in this process.
 $ErrorActionPreference = 'Stop'
 $root = Join-Path $PSScriptRoot '../.agents/skills'
-$pc = Join-Path $root 'download-run-pc-zip/scripts/download_extract_run_pc_zip.ps1'
-$apk = Join-Path $root 'download-install-apk/scripts/download_adp_apk.ps1'
-$alfred = Join-Path $root 'alfred-issue-analysis/scripts/alfred-get.ps1'
 $fixture = Join-Path ([IO.Path]::GetTempPath()) ('adp fixture ' + [guid]::NewGuid())
 $oldEnv = @{}
 foreach ($name in 'USERPROFILE','ADP_TOKEN','ADP_CREDENTIAL_FILE','ALFRED_USERNAME','ALFRED_TOKEN','ALFRED_CREDENTIAL_FILE') {
@@ -68,17 +65,21 @@ try {
     $env:ADP_TOKEN='ignored'
     $env:ALFRED_TOKEN='ignored'
     $env:ALFRED_USERNAME='ignored'
-    Add-Type -AssemblyName System.Security
-    function Protect-Fixture([string]$s) {
-        [Convert]::ToBase64String([Security.Cryptography.ProtectedData]::Protect(
-            [Text.Encoding]::UTF8.GetBytes($s), $null, [Security.Cryptography.DataProtectionScope]::CurrentUser))
+    $skills = Join-Path $fixture 'skills'
+    foreach ($skill in 'download-run-pc-zip','download-install-apk','alfred-issue-analysis') {
+        $dest = Join-Path $skills "$skill/scripts"
+        $null = New-Item -ItemType Directory -Path $dest -Force
+        Copy-Item -Path (Join-Path $root "$skill/scripts/*") -Destination $dest
     }
-    $folder = New-Item -ItemType Directory -Path (Join-Path $fixture '.agents/credentials') -Force
-    $store = Join-Path $folder.FullName 'unity-workflow.json'
+    $pc = Join-Path $skills 'download-run-pc-zip/scripts/download_extract_run_pc_zip.ps1'
+    $apk = Join-Path $skills 'download-install-apk/scripts/download_adp_apk.ps1'
+    $alfred = Join-Path $skills 'alfred-issue-analysis/scripts/alfred-get.ps1'
+    $buildTool = Join-Path $skills 'alfred-issue-analysis/scripts/alfred-build.ps1'
+    $adpCred = Join-Path $skills 'download-install-apk/adp.credential.json'
+    $alfredCred = Join-Path $skills 'alfred-issue-analysis/alfred.credential.json'
     Expect-Failure { & $apk -AppId 123 } 'credentials set adp'
-    $basic = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes('fixture:mock-alfred'))
-    $config = @{version=1;protected=@{adp=(Protect-Fixture 'mock-adp');alfred=(Protect-Fixture $basic)}}
-    [IO.File]::WriteAllText($store, ($config | ConvertTo-Json))
+    [IO.File]::WriteAllText($adpCred, '{"token":"mock-adp"}')
+    [IO.File]::WriteAllText($alfredCred, '{"username":"fixture","token":"mock-alfred"}')
     $signed='https://objects.example.invalid/download?sig=fixture'
     $page='https://workflow.jn.bytedance.net/adp/projects/t3/apps/123'
     $list = @(& $pc -PageUrl $page -List)
@@ -100,7 +101,6 @@ try {
     Assert-True ($list.Count -eq 1 -and $list[0].id -eq 3) 'APK listing'
     $line = & $apk -AppId 123 -FileName 'app.apk' -DownloadDir $fixture
     Assert-True ($line -like 'APK_PATH=*' -and $counter.Downloads -eq 2) 'legacy APK entry'
-    $buildTool = Join-Path $root 'alfred-issue-analysis/scripts/alfred-build.ps1'
     $responseJson='{"errorCode":0,"payload":{"name":"/team/job","executable":true,"disabled":false,"params":[{"key":"branch"},{"key":"private","hidden":true},{"key":"fixed","readonly":true}],"shortcuts":[]}}'
     $valuesFile=Join-Path $fixture 'params.json'
     $form=@{JobPath='/team/job';ValuesFile=$valuesFile}
@@ -127,6 +127,8 @@ try {
     Expect-Failure { & $alfred -Path '/v1/jobs/%2Ftest/builds/5/stop' } 'documented'
     $responseJson='{"errorCode":403,"payload":{}}'
     Expect-Failure { & $alfred -Path $path } 'rejected'
+    [IO.File]::WriteAllText($alfredCred, '{"username":"","token":"mock-alfred"}')
+    Expect-Failure { & $alfred -Path $path } 'Invalid Alfred credential'
     'ADP ZIP, APK compatibility and Alfred preflight and mock submission checks passed.'
 } finally {
     foreach ($name in $oldEnv.Keys) { [Environment]::SetEnvironmentVariable($name,$oldEnv[$name]) }
