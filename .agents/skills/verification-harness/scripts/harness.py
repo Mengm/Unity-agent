@@ -64,7 +64,7 @@ def main():
     args = parse()
     cmd = args.action
     if cmd == "nunit-control":
-        from adapters.p0 import batch
+        from adapters.executors import batch
         cfg = load(args.spec)
         n = cfg["nunit"][args.platform]
         require(cfg["mode"] == "verify" and cfg["candidate"] and cfg["environment"] and n["run"] is True
@@ -75,7 +75,7 @@ def main():
         emit(load(out / "receipt.json"))
         return 0
     if cmd in ("prepare-packages", "restore-packages"):
-        from adapters.p0 import manifest
+        from adapters.executors import manifest
         emit(manifest(load(args.spec), args.backup.resolve(), cmd == "restore-packages"))
         return 0
     if cmd == "plan":

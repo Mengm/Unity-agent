@@ -87,9 +87,9 @@ class Experience(unittest.TestCase):
     def test_automatic_examples_only_use_approved_fields(self):
         spec = dict(native=dict(expected=["Suite.B", "Suite.A"], repeat=2, editor="local"),
                     nunit=dict(editmode=dict(expected=["Test.Only"])),
-                    t3=dict(qa_scope=dict(scene=63, total=124, block="蓝色空间号")),
-                    p0=dict(route=dict(scene=63, total=124, quality=1, environment="private")))
-        plan = dict(adapters=dict(native="native", editmode="nunit", qa_scope="t3", render="route", logs="logs"))
+                    qa_scope=dict(scene=63, total=124, block="蓝色空间号"),
+                    qa_render=dict(scene=63, total=124, quality=1, environment="private"))
+        plan = dict(adapters=dict(native="native", editmode="nunit", qa_scope="offline", render="qa_render", logs="logs"))
         rows = list(learning.automatic(plan, spec))
         self.assertEqual(len(rows), 4)
         self.assertEqual(rows[0][2]["cases"], ["Suite.A", "Suite.B"])

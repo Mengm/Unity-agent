@@ -11,7 +11,7 @@ HERE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(HERE / "scripts"))
 import runner
 import selector
-from adapters import t3_features as t3
+from adapters import offline_queries as oq
 from adapters.native_gate import save
 from evaluator import inspect_task
 
@@ -24,7 +24,7 @@ class T3Features(unittest.TestCase):
         self.qa = dict(scene=19211, block="四维", total=70)
         self.silk = dict(scene="Test", layer="Layer", id=-12, hits=1)
         self.cfg = dict(mode="verify", files=["project/note.md"], environment="fixture",
-                        candidate="test", roots={"project": str(self.root)}, t3={"qa_scope": self.qa})
+                        candidate="test", roots={"project": str(self.root)}, qa_scope=self.qa)
         self.plan = dict(scope="scene_ids", scene_count=1, requested_scene_ids=[19211],
                          scene_ids=[19211], waypoint_count=70,
                          scenes=[dict(scene_id=19211, waypoint_count=70, route_group=19211)])
@@ -38,8 +38,8 @@ class T3Features(unittest.TestCase):
         self.assertTrue(all(Path(f["recipe"]).is_file() for f in plan["features"]))
         self.assertFalse(plan["adapters"])
         self.assertTrue({"native", "lod", "render", "stream", "assets"} <= {g["id"] for g in plan["gates"]})
-        spec["t3"] = self.cfg["t3"]
-        self.assertEqual(runner.select(spec)[1]["adapters"], {"qa_scope": "t3"})
+        spec["qa_scope"] = self.qa
+        self.assertEqual(runner.select(spec)[1]["adapters"], {"qa_scope": "offline"})
 
     def test_history_routes_are_hints_only(self):
         cases = {
@@ -68,11 +68,14 @@ class T3Features(unittest.TestCase):
         self.assertEqual({g["id"] for g in plain["gates"]}, {"scope", "compile", "native"})
 
     def test_invalid_requests(self):
-        for opts in ({}, {"other": {}}, {"qa_scope": dict(self.qa, total=True)},
-                     {"silk_layers": dict(self.silk, scene="../outside")},
-                     {"silk_layers": dict(self.silk, hits=0)}):
-            with self.subTest(options=opts), self.assertRaises(ValueError):
-                runner.select(dict(self.cfg, t3=opts))
+        base = dict(mode="verify", files=["project/note.md"], environment="fixture",
+                    candidate="test", roots={"project": str(self.root)})
+        for extra in ({"qa_scope": dict(self.qa, total=True)},
+                      {"silk_layers": dict(self.silk, scene="../outside")},
+                      {"silk_layers": dict(self.silk, hits=0)},
+                      {"t3": {"qa_scope": self.qa}}):
+            with self.subTest(extra=extra), self.assertRaises(ValueError):
+                runner.select(dict(base, **extra))
         with self.assertRaisesRegex(ValueError, "verify mode"):
             runner.select(dict(self.cfg, mode="replay"))
 
@@ -80,27 +83,27 @@ class T3Features(unittest.TestCase):
         for change in (dict(scene_ids=[1]), dict(waypoint_count=71), dict(scene_count=2)):
             payload = dict(self.plan, **change)
             replies = [(0, json.dumps(p), "") for p in (payload, dict(payload, scope="四维"))]
-            with patch.object(t3, "invoke", side_effect=replies), patch.object(t3, "project", return_value=self.root), \
-                    patch.object(t3, "tool", return_value="test"), self.assertRaises(ValueError):
-                t3.run(self.cfg, "qa_scope", self.root)
+            with patch.object(oq, "invoke", side_effect=replies), patch.object(oq, "project", return_value=self.root), \
+                    patch.object(oq, "tool", return_value="test"), self.assertRaises(ValueError):
+                oq.run(self.cfg, "qa_scope", self.root)
         self.assertTrue((self.root / "block.json").is_file())
 
     def test_silk_requires_consistent_headers(self):
         folder = self.root / "Test"
-        cfg = dict(self.cfg, t3={"silk_layers": self.silk})
+        cfg = dict(self.cfg, silk_layers=self.silk)
         listing = "场景: Test\n动态图层共 1 个：\n  0   -12  Layer  \n"
         body = ("场景: Test\n图层: layerId=-12 name=Layer\n"
                 "  Asset#0: Type=ECS SOL=Level1 LoadDist=30 CLCD=0 Center=(1,2,3)\n"
                 "共命中 1 个 StreamingAssetHeader。")
-        with patch.object(t3, "project", return_value=self.root), patch.object(t3, "scene_folder", return_value=folder):
+        with patch.object(oq, "project", return_value=self.root), patch.object(oq, "scene_folder", return_value=folder):
             for text, second in ((body, body), (body, body.replace("30", "31")),
                                  ("[!] parse failed", body), (body.replace("Asset#", "X"),) * 2):
-                with patch.object(t3, "invoke", side_effect=[(0, s, "") for s in (listing, text, second)]):
+                with patch.object(oq, "invoke", side_effect=[(0, s, "") for s in (listing, text, second)]):
                     if text == second == body:
-                        self.assertEqual(len(t3.run(cfg, "silk_layers", self.root)[1]), 3)
+                        self.assertEqual(len(oq.run(cfg, "silk_layers", self.root)[1]), 3)
                     else:
                         with self.assertRaises(ValueError):
-                            t3.run(cfg, "silk_layers", self.root)
+                            oq.run(cfg, "silk_layers", self.root)
 
     def test_receipt_and_map_drift(self):
         (self.root / "note.md").write_text("test")
@@ -123,8 +126,8 @@ class T3Features(unittest.TestCase):
         replies = [(0, json.dumps(p), "") for p in (self.plan, dict(self.plan, scope="四维"))]
         with patch.object(selector, "SKILL_DIR", self.root), \
                 patch.object(selector, "CATALOG_PATH", catalog), \
-                patch.object(t3, "project", return_value=self.root), \
-                patch.object(t3, "tool", return_value=spec), patch.object(t3, "invoke", side_effect=replies):
+                patch.object(oq, "project", return_value=self.root), \
+                patch.object(oq, "tool", return_value=spec), patch.object(oq, "invoke", side_effect=replies):
             runner.register(task, spec, self.root)
             runner.execute(task, self.root, None)
             self.assertTrue(task["harness"]["last"]["ok"])
@@ -137,7 +140,7 @@ class T3Features(unittest.TestCase):
 
     def test_catalog_tools_and_claims_consistency(self):
         gate_tools = {t for ids, _ in selector.GATES.values() for t in ids.split()}
-        option_tools = {opt["tool"] for opt in t3.OPTIONS.values()}
+        option_tools = {opt["tool"] for opt in oq.OPTIONS.values()}
         referenced = gate_tools | option_tools
         self.assertEqual(set(selector.TOOLS), referenced)
         for cue, targets in selector.CLAIMS.items():
@@ -161,7 +164,7 @@ class T3Features(unittest.TestCase):
         spec, selection = runner.select(cfg)
         watched = runner.bound_files(cfg, spec, selection)
         self.assertFalse(any(p.endswith("learning.py") for p in watched))
-        self.assertFalse(any(p.endswith("t3_features.py") for p in watched))
+        self.assertFalse(any(p.endswith("offline_queries.py") for p in watched))
 
 
 if __name__ == "__main__":

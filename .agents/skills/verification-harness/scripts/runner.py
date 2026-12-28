@@ -9,7 +9,7 @@ from uuid import uuid4
 import selector
 from selector import TOOLS, expand, plan, load, fingerprint, require
 from adapters.native_gate import digest, save
-from adapters import p0, t3_features
+from adapters import executors, offline_queries
 from evaluator import stat_map
 from recovery import failure, record_attempt
 
@@ -19,7 +19,7 @@ PROOF = Path(TOOLS["proof"]["entry"])
 CLI = Path(TOOLS["cli"]["entry"])
 DEFAULT = {"engine": "jnunity", "packages": "jnunity-packages", "project": "Project-T3"}
 OPTIONAL_SCRIPTS = {"learning.py"}
-OPTIONAL_ADAPTERS = {"t3_features.py", "route.py", "win_replay.py"}
+OPTIONAL_ADAPTERS = {"offline_queries.py", "qa_render.py", "win_replay.py"}
 
 
 def bound_files(cfg, spec, selection):
@@ -31,11 +31,11 @@ def bound_files(cfg, spec, selection):
     if selection.get("features"):
         pending.extend([selector.SKILL_DIR / "SKILL.md", selector.SKILL_DIR / "features/README.md", selector.CATALOG_PATH])
         pending.extend(Path(row["recipe"]) for row in selection["features"])
-    if "t3" in cfg:
-        pending.append(HERE / "adapters/t3_features.py")
-        pending.extend(t3_features.dependencies(cfg))
-    pending.extend(p0.dependencies(cfg))
-    building = cfg.get("p0", {}).get("build")
+    if offline_queries.selected(cfg):
+        pending.append(HERE / "adapters/offline_queries.py")
+        pending.extend(offline_queries.dependencies(cfg))
+    pending.extend(executors.dependencies(cfg))
+    building = cfg.get("build")
     pending.extend(map(Path, cfg.get("inputs", [])))
     for entry in cfg.get("patches", {}).values():
         pending.append(Path(entry["file"]))
@@ -102,7 +102,7 @@ def select(cfg):
     chosen = {g["id"] for g in p["gates"]}
     adapters = {}
     if cfg.get("cli"):
-        launch = cfg.get("p0", {}).get("launch")
+        launch = cfg.get("launch")
         require(cfg["cli"].get("editor") and (launch or all(cfg["cli"].get(key) for key in ("pid", "port"))),
                 "pin CLI editor, pid and port from whoami")
         adapters["identity"] = "launch" if launch else "cli"
@@ -127,9 +127,9 @@ def select(cfg):
     for key in cfg.get("nunit", {}):
         require(key in ("editmode", "playmode") and key in chosen, "unselected Unity Test Framework target")
         adapters[key] = "nunit"
-    adapters = p0.configure(cfg, spec, p, adapters)
-    for key in cfg.get("t3", {}):
-        adapters[key] = "t3"
+    adapters = executors.configure(cfg, spec, p, adapters)
+    for key in offline_queries.selected(cfg):
+        adapters[key] = "offline"
     if cfg["mode"] == "replay":
         require(adapters, "replay needs at least one matching adapter")
     require(set(cfg.get("independent", [])) <= {g["id"] for g in p["gates"] if cfg["mode"] == "verify" or g["id"] in adapters},
@@ -210,7 +210,7 @@ def status_with_plan(task):
         if h["adapters"].get("scope") == "snapshot" and scope.get("state") in ("review", "passed"):
             manifests = [Path(f) for f in scope["files"] if Path(f).name == "candidate.json" and Path(f).parent.name == "vh"]
             require(len(manifests) == 1 and digest(manifests[0]) == scope["files"][str(manifests[0])], "snapshot evidence changed")
-            p0.check_snapshot(manifests[0].parent.parent)
+            executors.check_snapshot(manifests[0].parent.parent)
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
         info["hold"] = str(exc) or "invalid evidence"
     return info, p
@@ -232,8 +232,8 @@ def external(out, script, *argv):
 
 def adapter(cfg, key, kind, out):
     extra = []
-    if kind == "t3":
-        return t3_features.run(cfg, key, out)
+    if kind == "offline":
+        return offline_queries.run(cfg, key, out)
     if kind == "cli":
         from adapters import t3_cli
         result = t3_cli.run(cfg["cli"], key.removesuffix("_probe"), out)
@@ -248,10 +248,10 @@ def adapter(cfg, key, kind, out):
     elif kind in ("nunit", "unitytest", "archivexml"):
         n = cfg["nunit"][key]
         if kind == "unitytest":
-            n, extra = p0.batch(cfg, key, out)
+            n, extra = executors.batch(cfg, key, out)
         f = Path(n["xml"]).resolve(strict=True)
         if kind == "archivexml":
-            extra = p0.archive(n, key, 0)
+            extra = executors.archive(n, key, 0)
         else:
             receipt = Path(n["receipt"]).resolve(strict=True)
             rec = load(receipt)
@@ -298,7 +298,7 @@ def adapter(cfg, key, kind, out):
                                                    for r in new.values()), "Win32 pump regression")
         result = dict(reproduced=old[7], fixed=new[7], passed=len(new))
     else:
-        return p0.run(cfg, kind, out)
+        return executors.run(cfg, kind, out)
     return result, extra
 
 
@@ -311,7 +311,7 @@ def execute(task, folder, only, *, state_out=None):
     jobs = h["adapters"]
     queue = list(dict.fromkeys(only or jobs))
     require(queue and all(k in jobs for k in queue), "no such machine gate")
-    if cfg.get("p0") or "redgreen" in jobs:
+    if executors.has_executors(cfg) or "redgreen" in jobs:
         # Preserve prerequisite order even for targeted retries.
         selected = set(queue)
         if "redgreen" in selected:

@@ -1,6 +1,6 @@
 # auto-goal 的 T3 隔离测试
 
-沿用当前任务 ID、工作目录、验收项和权限。主控管 Goal、编码、配置和最终裁决。受派的测试线程读[操作手册](../../verification-harness/references/verification.md)与 [P0 流程](../../verification-harness/references/p0.md)，执行其中测试侧的工作，禁止递归委派。普通对话和历史回放沿用原入口，回放用隔离的 `--root`，不能放行当前版本。
+沿用当前任务 ID、工作目录、验收项和权限。主控管 Goal、编码、配置和最终裁决。受派的测试线程读[操作手册](../../verification-harness/references/verification.md)与[自动化执行器](../../verification-harness/references/adapters.md)，执行其中测试侧的工作，禁止递归委派。普通对话和历史回放沿用原入口，回放用隔离的 `--root`，不能放行当前版本。
 
 ## 主控在每轮编码结束后执行
 

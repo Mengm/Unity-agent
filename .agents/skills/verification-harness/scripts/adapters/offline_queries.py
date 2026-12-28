@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 
 from adapters.native_gate import save
-from adapters.p0 import invoke, project, tool
+from adapters.executors import invoke, project, tool
 from selector import require
 
 LITHOS_ROOT = "client/Assets/ResTemp/Scene/PCGLevel/Lithos"
@@ -118,13 +118,18 @@ OPTIONS = {
 }
 
 
+def selected(cfg):
+    return [key for key in OPTIONS if key in cfg]
+
+
 def validate(cfg):
-    options = cfg["t3"]
-    require(cfg.get("mode", "plan") in ("plan", "verify"), "T3 feature queries require plan or verify mode")
-    require(isinstance(options, dict) and options and set(options) <= set(OPTIONS),
-            "expected t3.qa_scope or t3.silk_layers")
-    for key, item in options.items():
-        require(isinstance(item, dict), "invalid t3." + key)
+    keys = selected(cfg)
+    if not keys:
+        return
+    require(cfg.get("mode", "plan") in ("plan", "verify"), "offline queries require plan or verify mode")
+    for key in keys:
+        item = cfg[key]
+        require(isinstance(item, dict), "invalid " + key)
         OPTIONS[key]["validate"](item)
 
 
@@ -132,13 +137,13 @@ def dependencies(cfg):
     root = project()
     source = cfg.get("p4", {}).get("root", cfg.get("roots", {}).get("project", root))
     require(Path(source).resolve(strict=True) == root, "wrong T3 project root")
-    for key, item in cfg["t3"].items():
-        yield from OPTIONS[key]["dependencies"](item, root)
+    for key in selected(cfg):
+        yield from OPTIONS[key]["dependencies"](cfg[key], root)
 
 
 def run(cfg, key, out):
-    require(key in OPTIONS, "unknown t3 feature " + key)
-    item = cfg["t3"][key]
+    require(key in OPTIONS, "unknown offline query " + key)
+    item = cfg[key]
     records = []
 
     def query(label, script, *args):

@@ -18,121 +18,124 @@ def tool(name):
     return Path(TOOLS[name]["entry"]).resolve(strict=True)
 
 
+EXEC_KEYS = ("snapshot", "build", "packages", "launch", "allow_temp_launcher", "managed", "qa_render", "logs")
+
+
+def has_executors(cfg):
+    return any(cfg.get(k) for k in EXEC_KEYS)
+
+
 def configure(cfg, spec, plan, jobs):
-    opts = cfg.get("p0", {})
-    require(isinstance(opts, dict) and set(opts) <= {
-        "snapshot", "build", "packages", "launch", "logs", "route", "managed", "temporary_launcher"
-    }, "unknown p0 option")
-    for key in ("snapshot","build","launch","temporary_launcher"):
-        require(key not in opts or type(opts[key]) is bool,"boolean option required: "+key)
+    require("p0" not in cfg and "t3" not in cfg, "use top-level keys instead of legacy p0/t3")
+    for key in ("snapshot", "build", "launch", "allow_temp_launcher"):
+        require(key not in cfg or type(cfg[key]) is bool, "boolean option required: " + key)
     live = cfg["mode"] == "verify"
-    require(live or not set(opts) & {"snapshot","build","launch","packages","managed"},
+    require(live or not any(cfg.get(k) for k in ("snapshot", "build", "launch", "packages", "managed")),
             "live operation in replay")
     selected = {g["id"] for g in plan["gates"]}
 
     def add(key, kind, criterion=None, tools=None):
         if criterion:
-            plan["gates"].append(dict(id=key, criterion=criterion, tools=tools, why=["p0"]))
+            plan["gates"].append(dict(id=key, criterion=criterion, tools=tools, why=[key]))
         else:
-            require(key in selected, "unselected gate "+key)
-        require(key not in jobs, "duplicate executor "+key)
+            require(key in selected, "unselected gate " + key)
+        require(key not in jobs, "duplicate executor " + key)
         jobs[key] = kind
 
-    if opts.get("snapshot"):
-        add("scope","snapshot")
-    if opts.get("build"):
-        add("compile","build")
-    if opts.get("launch"):
+    if cfg.get("snapshot"):
+        add("scope", "snapshot")
+    if cfg.get("build"):
+        add("compile", "build")
+    if cfg.get("launch"):
         require(cfg.get("cli") and not cfg["cli"].get("pid") and not cfg["cli"].get("port"),
                 "launch requires unbound cli.editor")
-    if opts.get("packages"):
-        require(isinstance(opts["packages"],dict),"packages must map name to folder")
-        root=cfg.get("git",{}).get("packages",{}).get("root",cfg.get("roots",{}).get("packages","jnunity-packages"))
-        require(Path(root).resolve()==Path("jnunity-packages").resolve(),"wrong package root")
+    if cfg.get("packages"):
+        require(isinstance(cfg["packages"], dict), "packages must map name to folder")
+        root = cfg.get("git", {}).get("packages", {}).get("root", cfg.get("roots", {}).get("packages", "jnunity-packages"))
+        require(Path(root).resolve() == Path("jnunity-packages").resolve(), "wrong package root")
         for path in spec["files"]:
             if path.startswith("packages/"):
-                require(any(path[9:].startswith(rel.strip("/")+"/") for rel in opts["packages"].values()),
-                        "package missing from overrides: "+path)
-        add("package","packages")
-    if opts.get("managed"):
-        add("managed","managed")
-    if opts.get("logs"):
-        add("logs","logs","按预定日志正反断言检查本轮输出",["verify"])
-    if opts.get("route"):
-        require("render" in selected and "scene" not in cfg, "route requires render and unique input")
-        r = opts["route"]
-        require(type(r["scene"]) is int and r["scene"]>0 and type(r["total"]) is int and
-                r["total"]>0 and type(r["quality"]) is int and r["quality"] in (1,4), "invalid route")
+                require(any(path[9:].startswith(rel.strip("/") + "/") for rel in cfg["packages"].values()),
+                        "package missing from overrides: " + path)
+        add("package", "packages")
+    if cfg.get("managed"):
+        add("managed", "managed")
+    if cfg.get("logs"):
+        add("logs", "logs", "按预定日志正反断言检查本轮输出", ["verify"])
+    if cfg.get("qa_render"):
+        require("render" in selected and "scene" not in cfg, "qa_render requires render and unique input")
+        r = cfg["qa_render"]
+        require(type(r["scene"]) is int and r["scene"] > 0 and type(r["total"]) is int
+                and r["total"] > 0 and type(r["quality"]) is int and r["quality"] in (1, 4), "invalid qa_render")
         if live:
-            require(cfg.get("cli") and not opts.get("launch") and r.get("capture") is True and "folder" not in r,
-                    "live route requires CLI and fresh QA capture")
+            require(cfg.get("cli") and not cfg.get("launch") and r.get("capture") is True and "folder" not in r,
+                    "live qa_render requires CLI and fresh QA capture")
         else:
-            require(r.get("folder") and not r.get("capture"), "replay reads a route folder only")
-        add("render","route")
+            require(r.get("folder") and not r.get("capture"), "replay reads a qa_render folder only")
+        add("render", "qa_render")
     pairs = []
-    if cfg.get("native",{}).get("red"):
+    if cfg.get("native", {}).get("red"):
         pairs.append("native")
-    for key,n in cfg.get("nunit",{}).items():
+    for key, n in cfg.get("nunit", {}).items():
         if n.get("run"):
-            require(live and n["filter"] and n["editor"] and n["expected"],"live NUnit config required")
-            jobs[key]="unitytest"
+            require(live and n["filter"] and n["editor"] and n["expected"], "live NUnit config required")
+            jobs[key] = "unitytest"
         elif n.get("archive"):
-            require(not live and n["expected"],"archive is replay-only")
-            jobs[key]="archivexml"
+            require(not live and n["expected"], "archive is replay-only")
+            jobs[key] = "archivexml"
         if n.get("red"):
             pairs.append(key)
     if pairs and "redgreen" in selected:
-        add("redgreen","pair")
-    order = ["scope","compile","native","editmode","playmode","redgreen","identity","package",
-             "managed_probe","managed","lod","assets_probe","backend_probe","render","logs"]
-    return {k:jobs[k] for k in dict.fromkeys([*order,*jobs]) if k in jobs}
+        add("redgreen", "pair")
+    order = ["scope", "compile", "native", "editmode", "playmode", "redgreen", "identity", "package",
+             "managed_probe", "managed", "lod", "assets_probe", "backend_probe", "render", "logs"]
+    return {k: jobs[k] for k in dict.fromkeys([*order, *jobs]) if k in jobs}
 
 
 def dependencies(cfg):
-    opts=cfg.get("p0",{})
     yield Path(__file__)
-    if opts.get("snapshot") or opts.get("logs"):
+    if cfg.get("snapshot") or cfg.get("logs"):
         yield tool("verify")
-    if opts.get("build"):
+    if cfg.get("build"):
         yield tool("build")
-    if opts.get("packages"):
+    if cfg.get("packages"):
         yield tool("env")
-        yield project()/"client/Packages/manifest.json"
-        for folder in opts["packages"].values():
-            yield Path("jnunity-packages")/folder/"package.json"
-    if opts.get("launch"):
-        yield project()/"UnityStart_win.bat"
+        yield project() / "client/Packages/manifest.json"
+        for folder in cfg["packages"].values():
+            yield Path("jnunity-packages") / folder / "package.json"
+    if cfg.get("launch"):
+        yield project() / "UnityStart_win.bat"
         yield tool("runner")
-    for n in cfg.get("nunit",{}).values():
+    for n in cfg.get("nunit", {}).values():
         if n.get("run"):
             yield tool("runner")
-            yield project()/"UnityStart_win.bat"
-            if not opts.get("build"):
+            yield project() / "UnityStart_win.bat"
+            if not cfg.get("build"):
                 yield Path(n["editor"])
-        for x in [n,n.get("red",{})]:
+        for x in [n, n.get("red", {})]:
             if x.get("archive"):
                 yield Path(x["xml"])
                 yield Path(x["log"])
-        if n.get("red") and cfg["mode"]=="verify":
+        if n.get("red") and cfg["mode"] == "verify":
             yield Path(n["red"]["xml"])
             yield Path(n["red"]["receipt"])
-    if opts.get("route"):
+    if cfg.get("qa_render"):
         yield tool("report")
-        if opts["route"].get("baseline"):
-            yield from route_inputs(Path(opts["route"]["baseline"]))
-        yield Path(__file__).with_name("route.py")
-        if cfg["mode"]=="verify":
+        if cfg["qa_render"].get("baseline"):
+            yield from route_inputs(Path(cfg["qa_render"]["baseline"]))
+        yield Path(__file__).with_name("qa_render.py")
+        if cfg["mode"] == "verify":
             yield tool("qa_scope")
             yield tool("gmcli")
             yield tool("qa")
-            yield tool("qa").parent/"references/runtime-capture-gates.md"
-            yield Path(opts["route"]["scope"])
-            yield Path(opts["route"]["environment"])
+            yield tool("qa").parent / "references/runtime-capture-gates.md"
+            yield Path(cfg["qa_render"]["scope"])
+            yield Path(cfg["qa_render"]["environment"])
     if cfg.get("scene"):
-        for k in ("before","after"):
+        for k in ("before", "after"):
             yield from route_inputs(Path(cfg["scene"][k]))
-    if opts.get("route") and cfg["mode"]=="replay":
-        yield from route_inputs(Path(opts["route"]["folder"]))
+    if cfg.get("qa_render") and cfg["mode"] == "replay":
+        yield from route_inputs(Path(cfg["qa_render"]["folder"]))
 
 
 def route_inputs(root):
@@ -177,7 +180,7 @@ def check_snapshot(out):
 
 
 def logs(cfg,out):
-    entries=cfg["p0"]["logs"]
+    entries=cfg["logs"]
     results=[]
     files=[]
     for i,n in enumerate(entries):
@@ -227,7 +230,7 @@ def batch(cfg,key,out,control=False):
     n=cfg["nunit"][key]
     exe=Path(n["editor"]).resolve(strict=True)
     require(exe==built_editor() and exe.is_file(),"wrong Editor for T3")
-    if cfg.get("p0",{}).get("packages"):
+    if cfg.get("packages"):
         check_manifest(cfg)
     xml,log=out/"results.xml",out/"run.log"
     require(not any(re.search(r"\s",str(p)) for p in (xml,log,project(),n["filter"])),
@@ -341,7 +344,7 @@ def overrides(cfg):
     root=Path("jnunity-packages").resolve(strict=True)
     require(root==Path.cwd().parent/"jnunity-packages","wrong package junction")
     result={}
-    for name,rel in cfg["p0"]["packages"].items():
+    for name,rel in cfg["packages"].items():
         folder=(root/rel).resolve(strict=True)
         require(folder.is_relative_to(root) and folder!=root and re.fullmatch(r"[\w.-]+",name)
                 and not any(c in rel for c in ";=$") and load(folder/"package.json")["name"]==name,
@@ -437,7 +440,7 @@ def launcher(cfg,out,exe,args=""):
     require(not local.is_symlink(),"unexpected launcher link")
     prior=local.read_bytes() if local.exists() else None
     if prior is not None and prior!=expected:
-        require(cfg.get("p0",{}).get("temporary_launcher") is True,"existing local launcher differs; preserved")
+        require(cfg.get("allow_temp_launcher") is True,"existing local launcher differs; preserved")
         (out/"previous.bat").write_bytes(prior)
     (out/"launch.bat").write_bytes(expected)
     free()
@@ -463,7 +466,7 @@ def launch(cfg,out):
     cli=cfg["cli"]
     exe=Path(cli["editor"]).resolve(strict=True)
     require(exe==built_editor() and exe.is_file() and '"' not in str(exe),"wrong launch artifact")
-    if cfg["p0"].get("packages"):
+    if cfg.get("packages"):
         check_manifest(cfg)
     with launcher(cfg,out,exe):
         return launch_and_wait(cli,exe,out)
@@ -484,7 +487,7 @@ def launch_and_wait(cli,exe,out):
 
 
 def managed(cfg):
-    n=cfg["p0"]["managed"]
+    n=cfg["managed"]
     base=project()/"client"
     log=Path(n["log"]).resolve(strict=True)
     text=log.read_text(encoding="utf8",errors="replace")
@@ -515,7 +518,7 @@ def run(cfg,kind,out):
         return logs(cfg,out)
     if kind=="pair":
         return pair(cfg,out)
-    if kind=="route":
-        from adapters.route import run as route
-        return route(cfg,out)
+    if kind=="qa_render":
+        from adapters.qa_render import run as qa_render
+        return qa_render(cfg,out)
     raise ValueError("unknown adapter "+kind)

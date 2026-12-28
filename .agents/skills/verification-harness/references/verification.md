@@ -2,7 +2,7 @@
 
 保持任务工作目录不变。配置和证据写入仓外任务目录，主控根据现场生成 JSON，不让用户手写。脚本负责选测、执行已接通的检查、保存证据和阻止误放行。主控负责构建、修复业务代码、处理其他检查并复核。工具清单见 [tools.json](../scripts/tools.json)，选测规则、claims 映射和检查标准见 [selector.py](../scripts/selector.py)。
 
-工具清单中的 `skills/` 相对本技能所在的技能库，`workspace/` 相对启动时的工作目录。使用 T3 工具或运行 `tests/test_p0.py` 时，从包含 `Project-T3` 等联接的 T3 工作区根目录启动。
+工具清单中的 `skills/` 相对本技能所在的技能库，`workspace/` 相对启动时的工作目录。使用 T3 工具或运行 `tests/test_executors.py` 时，从包含 `Project-T3` 等联接的 T3 工作区根目录启动。
 
 ## 生成计划
 
@@ -60,14 +60,12 @@ python -B -X utf8 $vh audit $id
 
 `plan` 和登记后的 `plan.json` 在 `features` 中列出功能 ID、关联 gates 和 recipe 文件，索引见 [features/README.md](../features/README.md)（映射数据见 [features/catalog.json](../features/catalog.json)）。普通条目推荐验证路径，不自动启动 Editor 或替代原有门禁；登记时绑定索引、映射表与命中条目，文件变化后需刷新计划并重验。TAI 任务的声明、顺序约束和取证规则见 [SKILL.md#tai-验证](../SKILL.md#tai-验证) 及 [tai.md](../features/tai.md) / [tai-camera.md](../features/tai-camera.md)。
 
-在 `verify` 配置内按需加入以下离线查询对象中的一项或两项。示例值仅用于对应样例，使用前按本轮验收目标独立确定，实际目标来自当前工作区 `Project-T3`，并保留原有候选、`files`、环境和必测项。
+在 `verify` 配置顶层按需加入以下离线查询字段中的一项或两项。示例值仅用于对应样例，使用前按本轮验收目标独立确定，实际目标来自当前工作区 `Project-T3`，并保留原有候选、`files`、环境和必测项。
 
 ```json
 {
-  "t3": {
-    "qa_scope": {"scene":19211,"block":"四维","total":70},
-    "silk_layers": {"scene":"TaijiBase_ConstructedArmor_Objective_01a","layer":"BossFight02","id":-1603526523,"hits":6}
-  }
+  "qa_scope": {"scene":19211,"block":"四维","total":70},
+  "silk_layers": {"scene":"TaijiBase_ConstructedArmor_Objective_01a","layer":"BossFight02","id":-1603526523,"hits":6}
 }
 ```
 
@@ -75,7 +73,7 @@ python -B -X utf8 $vh audit $id
 
 ## 接通检查
 
-[P0 执行器配置和操作顺序](p0.md) 涵盖共享 `verify` 脚本、候选快照、批测、红绿对照、包准备与恢复、T3 本地启动、QA 采集、同路点比较和日志断言；其余已接通适配器与人工项如下：
+[自动化执行器配置与操作顺序](adapters.md) 涵盖共享 `verify` 脚本、候选快照（`snapshot`）、批测（`nunit`）、红绿对照、包准备与恢复（`packages`）、T3 本地启动（`launch`）、QA 路点渲染（`qa_render`）和日志断言（`logs`）；其余已接通适配器与人工项如下：
 
 - **T3 Unity CLI**。遵守本工作区的测试启动脚本、包指向和解析路径规则。先用下列只读命令取身份，核对 `DataPath`、PID、端口、实际进程路径，明确唯一目标后填写 `cli` 对象的 `client`、`editor`、`pid` 和 `port`。无服务时按项目流程启动授权环境，避免关闭用户已有实例。不要回退到 Unity MCP 或默认 Editor。
 

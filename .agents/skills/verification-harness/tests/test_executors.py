@@ -12,7 +12,7 @@ from unittest.mock import patch
 HERE=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(HERE/"scripts"))
 import runner
-from adapters import p0,route
+from adapters import executors, qa_render
 from adapters.native_gate import save,digest
 from evaluator import inspect_task
 
@@ -51,8 +51,8 @@ class Integration(unittest.TestCase):
         git("-c","user.email=test@example.org","-c","user.name=Test","commit","-m","fixture")
         (self.repo/"Example.cpp").write_text("new")
         Path("log").write_text("DONE")
-        self.start(git=dict(engine=dict(root="jnunity")),p0=dict(snapshot=True,
-            logs=[dict(file="log",pattern=["DONE"],forbid=["ERROR"])]))
+        self.start(git=dict(engine=dict(root="jnunity")),snapshot=True,
+            logs=[dict(file="log",pattern=["DONE"],forbid=["ERROR"])])
         result=self.execute()
         self.assertTrue(result["ok"],result)
         self.assertFalse(inspect_task(self.task)["ready"])
@@ -94,11 +94,11 @@ class Fake {
  }
 }""")
         subprocess.run([compiler,"/nologo","/out:jnunity/Fake.exe",source],check=True,capture_output=True)
-        exe=p0.built_editor()
+        exe=executors.built_editor()
         exe.parent.mkdir(parents=True)
         (self.repo/"jam.bat").write_text('@echo off\nif not "%1"=="WinEditor" exit /b 4\n'
             'if not "%*"=="WinEditor -sCONFIG=release" exit /b 5\ncopy /Y Fake.exe build\\WindowsEditor\\x64\\Release\\Unity.exe\nexit /b 0\n')
-        self.start(required=["editmode","playmode"],p0=dict(build=True,temporary_launcher=True),nunit={
+        self.start(required=["editmode","playmode"],build=True,allow_temp_launcher=True,nunit={
             k:dict(run=True,editor=str(exe),filter="Fixture",expected=["Fixture."+k]) for k in ["editmode","playmode"]})
         result=self.execute()
         self.assertTrue(result["ok"],result)
@@ -126,19 +126,19 @@ class Fake {
         base=self.project/"client/Packages"
         url="file:"+folder.as_posix()
         save(base/"manifest.json",dict(dependencies={"com.a":url}))
-        with patch.object(p0,"overrides",return_value={"com.a":folder}):
+        with patch.object(executors,"overrides",return_value={"com.a":folder}):
             for value in [url,"file:../wrong"]:
                 save(base/"packages-lock.json",dict(dependencies={"com.a":dict(source="local",version=value)}))
                 if value==url:
-                    self.assertEqual(p0.packages({})[0]["com.a"],url)
+                    self.assertEqual(executors.packages({})[0]["com.a"],url)
                 else:
                     with self.assertRaises((ValueError,OSError)):
-                        p0.packages({})
+                        executors.packages({})
 
     def test_only_screen_clear_is_accepted(self):
         proc=subprocess.CompletedProcess([],0,'{"status":"SCREEN_CLEAR"}','')
         with patch.object(subprocess,"run",return_value=proc):
-            screen=p0.tool("screen")
+            screen=executors.tool("screen")
             self.assertEqual(runner.external(self.root,screen)["status"],"SCREEN_CLEAR")
             with self.assertRaises(ValueError):
                 runner.external(self.root,runner.PROOF)
@@ -149,13 +149,16 @@ class Fake {
     def test_live_actions_forbidden_in_replay(self):
         for option in ["launch","build","packages","snapshot"]:
             with self.assertRaises(ValueError):
-                runner.select(dict(self.config,mode="replay",p0={option:True}))
+                runner.select(dict(self.config,mode="replay",**{option:True}))
         with self.assertRaises(ValueError):
             runner.select(dict(self.config,mode="replay",required=["editmode"],nunit=dict(editmode={"run":True})))
+        for legacy in ("p0","t3"):
+            with self.assertRaisesRegex(ValueError,"top-level keys"):
+                runner.select(dict(self.config,**{legacy:{}}))
 
     def test_route_and_diff(self):
         from PIL import Image
-        route.snippets()
+        qa_render.snippets()
         for name in ("a","b"):
             folder=Path(name)/"scene_artifacts"
             folder.mkdir(parents=True)
@@ -164,7 +167,7 @@ class Fake {
             im.paste("green",(0,0,30,100))
             im.save(folder/"63_0001_LOCAL_0_1_2_WORLD_3_4_5.png")
         self.start(mode="replay",required=["render"],inputs=["a/run_environment.json"],
-            p0=dict(route=dict(folder="a",baseline="b",scene=63,total=1,quality=1)))
+            qa_render=dict(folder="a",baseline="b",scene=63,total=1,quality=1))
         result=self.execute()
         self.assertTrue(result["ok"],result)
         self.assertTrue((Path(result["attempt"])/"render/diff/1/comparison.png").is_file())
@@ -183,7 +186,7 @@ class Fake {
         cfg=dict(self.config,nunit=dict(editmode=dict(xml="green.xml",red=dict(
             xml="red.xml",receipt="receipt",failures={"A":"right"}))))
         with self.assertRaisesRegex(ValueError,"wrong failure"):
-            p0.pair(cfg,folder)
+            executors.pair(cfg,folder)
 
 
     @unittest.skipUnless(os.name=="nt" and shutil.which("pwsh"),"Windows wrappers")
@@ -196,7 +199,7 @@ class Fake {
         before=target.read_bytes()
         backup=self.root/"backup"
         (self.root/"p4.cmd").write_text("@echo off\nexit /b 0\n")
-        cfg=dict(mode="verify",p0={"packages":{"com.example":"com.example"}})
+        cfg=dict(mode="verify",packages={"com.example":"com.example"})
         def isolated(cmd,limit,work=None):
             if cmd[0]=="p4":
                 return 0,"stub opened",""
@@ -204,23 +207,23 @@ class Fake {
             proc=subprocess.run([shutil.which("pwsh"),*map(str,cmd[1:])],cwd=work,
                 env=dict(os.environ,PATH=str(self.root)),capture_output=True,text=True,timeout=limit)
             return proc.returncode,proc.stdout,proc.stderr
-        with patch.object(p0,"overrides",return_value={"com.example":pkg}),patch.object(p0,"invoke",isolated):
-            p0.manifest(cfg,backup)
+        with patch.object(executors,"overrides",return_value={"com.example":pkg}),patch.object(executors,"invoke",isolated):
+            executors.manifest(cfg,backup)
             applied=target.read_bytes()
             self.assertEqual(json.loads(applied)["dependencies"]["com.example"],"file:"+pkg.as_posix())
             target.write_text("new user edit")
             with self.assertRaisesRegex(ValueError,"backup changed"):
-                p0.manifest(cfg,backup,True)
+                executors.manifest(cfg,backup,True)
             target.write_bytes(applied)
-            p0.manifest(cfg,backup,True)
+            executors.manifest(cfg,backup,True)
             self.assertEqual(target.read_bytes(),before)
 
     def test_prior_scene_result_is_not_new_progress(self):
         prior="finished=false stopped=false SCENE 100 WAYPOINT 70 70 SCENE_RESULT true UI_CLEANUP nil nil nil VH_RUNNING false"
-        self.assertTrue(route.pending_scene(prior))
-        self.assertFalse(route.pending_scene(prior.replace("VH_RUNNING false","VH_RUNNING true")))
-        self.assertFalse(route.pending_scene(prior.replace("finished=false","finished=true")))
-        self.assertFalse(route.pending_scene(prior.replace("nil nil nil","19211 1 false")))
+        self.assertTrue(qa_render.pending_scene(prior))
+        self.assertFalse(qa_render.pending_scene(prior.replace("VH_RUNNING false","VH_RUNNING true")))
+        self.assertFalse(qa_render.pending_scene(prior.replace("finished=false","finished=true")))
+        self.assertFalse(qa_render.pending_scene(prior.replace("nil nil nil","19211 1 false")))
 
     def test_capture_contract(self):
         from PIL import Image
@@ -253,13 +256,13 @@ class Fake {
             if "VH_STOPPED" in lua:
                 return "VH_STOPPED"
             return "finished=true stopped=false SCENE 100 WAYPOINT 1 1 SCENE_RESULT true UI_CLEANUP 63 1 true"
-        with patch.object(route,"gm",side_effect=gm),patch.object(route.time,"sleep"),\
-             patch.object(route,"invoke",return_value=(0,json.dumps(plan),"")),\
-             patch.object(route.t3_cli,"handshake",return_value={"pid":99}):
-            result,_=route.run(dict(self.config,cli={},p0={"route":opts}),out)
+        with patch.object(qa_render,"gm",side_effect=gm),patch.object(qa_render.time,"sleep"),\
+             patch.object(qa_render,"invoke",return_value=(0,json.dumps(plan),"")),\
+             patch.object(qa_render.t3_cli,"handshake",return_value={"pid":99}):
+            result,_=qa_render.run(dict(self.config,cli={},qa_render=opts),out)
             self.assertEqual(result["ordinary"],1)
             self.assertEqual(json.loads((out/"run_environment.json").read_text())["internal_quality_level"],0)
             save(Path("environment.json"),dict(env,internal_quality_level=1))
             with self.assertRaisesRegex(ValueError,"QA internal quality changed"):
-                route.capture(dict(self.config,cli={},p0={"route":opts}),out)
+                qa_render.capture(dict(self.config,cli={},qa_render=opts),out)
             self.assertEqual(len(list(p.glob("*.png"))),1)

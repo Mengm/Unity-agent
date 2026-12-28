@@ -165,7 +165,9 @@ def load_catalog():
 def feature_map(spec, chosen):
     """Suggest user journeys from features/catalog.json without turning hints into acceptance."""
     if not CATALOG_PATH.is_file():
-        require("t3" not in spec and "tai" not in chosen, "install full verification-harness with features/")
+        from adapters.offline_queries import selected as offline_selected
+        require(not offline_selected(spec) and "tai" not in chosen,
+                "install full verification-harness with features/")
         return []
     signals = [*spec["files"], *spec.get("symbols", [])]
     features_dir = CATALOG_PATH.parent
@@ -251,13 +253,15 @@ def plan(spec):
                     add("tai_camera", s)
         if "tai_camera" in chosen:
             add("tai", "tai_camera prerequisite")
+    require("p0" not in spec and "t3" not in spec, "use top-level keys instead of legacy p0/t3")
     gates = []
-    if "t3" in spec:
-        from adapters.t3_features import OPTIONS, validate
-        validate(spec)
-        for key in spec["t3"]:
-            opt = OPTIONS[key]
-            gates.append(dict(id=key, tools=[opt["tool"]], why=["t3." + key], criterion=opt["criterion"]))
+    from adapters.offline_queries import OPTIONS as OFFLINE_OPTIONS, selected as offline_selected, validate as validate_offline
+    offline_keys = offline_selected(spec)
+    if offline_keys:
+        validate_offline(spec)
+        for key in offline_keys:
+            opt = OFFLINE_OPTIONS[key]
+            gates.append(dict(id=key, tools=[opt["tool"]], why=[key], criterion=opt["criterion"]))
     for key, why in chosen.items():
         ids, criterion = GATES[key]
         ids = ids.split()

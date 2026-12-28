@@ -6,7 +6,7 @@ description: 在普通对话或 auto-goal 中按 Git / P4 差异选测并验证 
 
 按[操作手册](references/verification.md)从现场生成配置，按[功能地图](features/README.md)选读计划 `features` 命中的条目复核业务路径。只请求选测或查验证方法时停在计划，不启动应用；要求验证时实际执行并按原始证据复核。
 
-涉及候选冻结、WinEditor 构建、UPM 联调、Unity 测试、红绿对照、异常日志或渲染路点时，先读 [P0 执行器](references/p0.md)，按授权范围配置适配器，优先复用 `verify`、`unity-engine-test`、`qa-render-test` 和 `t3-proof-replay`。
+涉及候选冻结、WinEditor 构建、UPM 联调、Unity 测试、红绿对照、异常日志或渲染路点时，先读 [自动化执行器](references/adapters.md)，按授权范围配置顶层选项，优先复用 `verify`、`unity-engine-test`、`qa-render-test` 和 `t3-proof-replay`。
 
 ## 执行入口与边界
 

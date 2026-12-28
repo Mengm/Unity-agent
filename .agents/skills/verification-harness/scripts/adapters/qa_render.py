@@ -11,7 +11,7 @@ from uuid import uuid4
 
 from adapters import t3_cli
 from adapters.native_gate import digest, save
-from adapters.p0 import invoke, project, tool
+from adapters.executors import invoke, project, tool
 from selector import load, require
 
 
@@ -56,7 +56,7 @@ def gm(out,*args):
 
 
 def capture(cfg,out):
-    r=cfg["p0"]["route"]
+    r=cfg["qa_render"]
     scene,q,total=r["scene"],r["quality"],r["total"]
     plan=load(r["scope"])
     code,raw,err=invoke([sys.executable,"-B","-X","utf8",tool("qa_scope"),
@@ -180,7 +180,7 @@ def images(root,r):
 def run(cfg,out):
     import numpy as np
     from PIL import Image
-    r=cfg["p0"]["route"]
+    r=cfg["qa_render"]
     root=Path(r["folder"]).resolve(strict=True) if cfg["mode"]=="replay" else capture(cfg,out)
     env=load(root/"run_environment.json")
     require(env["quality_level"]==r["quality"],"unexpected quality")

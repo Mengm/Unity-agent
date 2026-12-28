@@ -73,15 +73,15 @@ def clean(value):
 
 
 def automatic(plan, spec):
-    from adapters.t3_features import OPTIONS as T3_OPTIONS
+    from adapters.offline_queries import OPTIONS as OFFLINE_OPTIONS
     topics = auto_topics()
     for key, adapter in plan.get("adapters", {}).items():
-        if adapter == "t3":
-            opt = T3_OPTIONS[key]
-            data = opt["example"](spec["t3"][key], clean)
+        if adapter == "offline":
+            opt = OFFLINE_OPTIONS[key]
+            data = opt["example"](spec[key], clean)
             topic = opt["topic"]
-        elif adapter == "route":
-            route = spec["p0"]["route"]
+        elif adapter == "qa_render":
+            route = spec["qa_render"]
             data = dict(scene=route["scene"], quality=route["quality"], waypoints=route["total"],
                         compared=bool(route.get("baseline")))
             topic = topics.get(key, "gate-" + key)

@@ -11,7 +11,7 @@
 
 ## Driving it with verification-harness
 - **Preconditions**：Lithos 场景中存在唯一的 `*_streaming.prefab` 和 `ReleaseData/Silk/BlockV2~/*.bin` 导出数据。
-- **执行**：按 [操作手册#t3-功能地图](../references/verification.md#t3-功能地图) 在配置中加入 `t3.silk_layers` 并运行 `VH.silk_layers`（自动核对清单、按名称和按 ID 查询结果与资源头数量一致并归档三份回执）。
+- **执行**：按 [操作手册#t3-功能地图](../references/verification.md#t3-功能地图) 在配置顶层加入 `silk_layers` 并运行 `VH.silk_layers`（自动核对清单、按名称和按 ID 查询结果与资源头数量一致并归档三份回执）。
 
 ## Gotchas
 - 缺索引或局部解析失败也可能退出 0，需检查实际明细与汇总；此检查适用于预期非空的图层。

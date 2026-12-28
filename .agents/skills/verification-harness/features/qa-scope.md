@@ -11,7 +11,7 @@ QA 人员可按场景 ID 或板块名选择同一组路点，提前确认采集�
 
 ## Driving it with verification-harness
 - **Preconditions**：项目内 LuaJIT、场景表和在线路点表已同步。
-- **执行**：按 [操作手册#t3-功能地图](../references/verification.md#t3-功能地图) 在配置中加入 `t3.qa_scope` 并运行 `VH.qa_scope`（自动核对 `--scene` 与 `--block` 路线、路点数和路线组一致，归档两份回执与 `scope_plan.json`）。复核后可将本轮 `scope_plan.json` 用于同一场景的 [QA 采集](render-route.md)。
+- **执行**：按 [操作手册#t3-功能地图](../references/verification.md#t3-功能地图) 在配置顶层加入 `qa_scope` 并运行 `VH.qa_scope`（自动核对 `--scene` 与 `--block` 路线、路点数和路线组一致，归档两份回执与 `scope_plan.json`）。复核后可将本轮 `scope_plan.json` 用于同一场景的 [QA 采集](render-route.md)。
 
 ## Gotchas
 - 只有相同点数不足以确认相同场景；预估分钟数不作为超时判据。
