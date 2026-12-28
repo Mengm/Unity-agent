@@ -1,6 +1,7 @@
 """Single local Orca Claude Bot. One existing workspace, one open handoff, no implicit resends."""
 import argparse
 from contextlib import closing, contextmanager
+from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
@@ -21,6 +22,7 @@ PREFIX = 'orca_session_id:'
 BOT = 'Unity工程协调官'
 PROTOCOL = '2.4'
 IDLE_SECONDS = 300
+TURN_CHECK_SECONDS = 20
 HANDOFF_REF = '--id {handoff_message_id}'
 CHAT_REF = '--chat {chat_id}'
 RECEIPT_CLI = Path(__file__).resolve().with_name('receipt.py')
@@ -133,6 +135,10 @@ def handoff(root, job, mode, marker):
             f"指派人ID {job['owner']}、退回 {job['reverts']} 次。{goals[mode]}"
             f'用 "{sys.executable}" -B -X utf8 "{JNPM_CLI}" call 静默核单，'
             f'按 "{(JNPM_CLI.parents[1] / "SKILL.md").as_posix()}" 只读核对字段、正文和必要评论。')
+    if mode == 'resolve' and job.get('dumps'):
+        goal += ('本轮补查原始 Minidump。逐事件只读核对下列本机原件的 SHA256、客户端时间和异常线程，'
+                 '用转储复核原结论，记录实际覆盖和缺口。不得删除或外发原件。'
+                 + json.dumps(job['dumps'], ensure_ascii=False))
     missing = ('无有效提案时只读说明缺口并以 unresolved 结束。' if mode == 'resolve'
                else '无有效提案时保持只读，说明阻塞。')
     prompt = (f'/goal JNPM V{PROTOCOL} [{mode}] {delivery_condition(marker)}'
@@ -229,6 +235,15 @@ def local_receipt(db, run):
     return dict(data, source='local', receipt_id=row['id'], recorded_at=row['created'])
 
 
+def monitors_failure(run):
+    return (run.get('delivery') == 'local' and run['mode'] == 'resolve'
+            and run['protocol'] == '2.4' and run['status'] == 'running' and bool(run.get('goal_request')))
+
+
+def failed_turn(turn):
+    return (turn.get('status'), turn.get('turn'), turn.get('outcome')) == ('done', 'own', 'failure')
+
+
 class Host:
     def __init__(self, directory, root, call, name=BOT):
         directory.mkdir(parents=True, exist_ok=True)
@@ -241,6 +256,36 @@ class Host:
             db.execute('''CREATE TABLE IF NOT EXISTS receipts(
                 tag TEXT PRIMARY KEY REFERENCES handoffs(tag), chat TEXT NOT NULL, message TEXT NOT NULL,
                 id TEXT NOT NULL UNIQUE, payload TEXT NOT NULL, created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)''')
+            db.execute('''CREATE TABLE IF NOT EXISTS reinvestigations(
+                job_key TEXT PRIMARY KEY, original_tag TEXT NOT NULL UNIQUE REFERENCES handoffs(tag),
+                dumps TEXT NOT NULL)''')
+
+    def requeue(self, loop, evidence):
+        """Operator-requested retries keyed by the previous handoff. Preserve its report."""
+        if loop.root != self.root:
+            raise ValueError('workspace changed')
+        result = []
+        with transaction(self.path) as db:
+            db.execute('ATTACH DATABASE ? AS q', (str(loop.path),))
+            for tag, dumps in evidence.items():
+                row = db.execute('SELECT data FROM handoffs WHERE tag=? AND active IS NULL', (tag,)).fetchone()
+                old = json.loads(row[0]) if row else {}
+                if (not dumps or old.get('mode') != 'resolve' or old['status'] != 'done'
+                        or old['receipt']['result'] != 'unresolved' or old['job']['owner'] != loop.owner
+                        or old['workspace'] != str(self.root) or old['name'] != self.name):
+                    raise ValueError('expected an unresolved repair with evidence for this account')
+                job = old['job']
+                changed = db.execute("""UPDATE q.jobs SET current=0 WHERE key=? AND chat=? AND issue=?
+                                        AND state='done' AND current=1""", (job['key'], tag, job['issue']))
+                if not changed.rowcount:
+                    raise ValueError('original job withdrawn or already retried')
+                key = uuid.uuid4().hex
+                db.execute("""INSERT INTO q.jobs(issue,reverts,generation,priority,key,state)
+                              SELECT issue,reverts,generation+1,priority,?,'pending' FROM q.jobs WHERE key=?""",
+                           (key, job['key']))
+                db.execute('INSERT INTO reinvestigations VALUES(?,?,?)', (key, tag, json.dumps(dumps)))
+                result.append(job['issue'])
+        return result
 
     def current(self):
         with transaction(self.path) as db:
@@ -261,6 +306,11 @@ class Host:
 
     def save(self, run, *, bind_loop=None):
         with transaction(self.path) as db:
+            if run['status'] == 'closing' and run.get('delivery') == 'local':
+                # Serialize the closing checkpoint with the Bot's final receipt write.
+                expected = run.get('bot_receipt', run['receipt'])
+                if local_receipt(db, run) != expected:
+                    return False
             if bind_loop:
                 db.execute('ATTACH DATABASE ? AS q', (str(bind_loop.path),))
                 if not db.execute("""UPDATE q.jobs SET state='running' WHERE key=? AND chat=?
@@ -272,6 +322,7 @@ class Host:
                     WHERE tag=? AND revision=? AND active=1''',
                     (run['revision'], json.dumps(run), run['tag'], old)).rowcount:
                 raise ValueError('concurrent collection; reread status')
+            return True
 
     def start(self, mode, loop, issue):
         if mode not in SUCCESS or loop.root != self.root:
@@ -296,6 +347,11 @@ class Host:
         # The lane and the queue claim commit together, before any external action.
         with transaction(self.path) as db:
             db.execute('ATTACH DATABASE ? AS q', (str(loop.path),))
+            retry = db.execute('SELECT dumps FROM reinvestigations WHERE job_key=?', (job['key'],)).fetchone()
+            if retry:
+                if mode != 'resolve':
+                    raise ValueError('reinvestigation requires resolve')
+                job['dumps'] = json.loads(retry[0])
             tag = f'JNPM-{issue}-{uuid.uuid4().hex}'
             run = dict(tag=tag, mode=mode, job=job, workspace=str(self.root), bot=bot, name=self.name,
                        protocol=PROTOCOL, prompt=bootstrap(self.root, mode, tag), chat=None, message=None,
@@ -339,6 +395,24 @@ class Host:
         run.update(goal_request=receipt['requestId'], status='running')
         self.save(run)
 
+    def _failure_stopped(self, run, closed):
+        # A failed turn may leave background agents working. A closed tab can have no places.
+        session = self._session(run, 1)
+        if session.get('state') not in (None, 'done'):
+            return False
+        info = self.call('agent', 'show', PREFIX + run['chat'])
+        if (info.get('orcaSessionId'), info.get('kind')) != (run['chat'], 'chat'):
+            raise ValueError('wrong agent session')
+        places = info['places']
+        if not places:
+            return closed
+        for place in places:
+            if (place.get('orcaSessionId'), place.get('agent')) != (run['chat'], 'claude'):
+                raise ValueError('wrong agent place')
+            if place.get('state') != 'done' or place.get('mainAgentState') != 'done':
+                return False
+        return True
+
     def collect(self, loop=None, *, expected_tag=None, launch=False, termination_request=None):
         run = self.current()
         if expected_tag and (not run or run['tag'] != expected_tag):
@@ -364,7 +438,8 @@ class Host:
                 rows = self.call('orchestration', 'inbox', '--limit', '200', '--full')['messages']
                 bind_handoff(rows, run)
             chats = self.call('bot', 'chats', '--bot', run['bot'], '--all')['chats']
-            if not single([c for c in chats if c['id'] == run['chat'] and not c.get('home')], 'bot chat'):
+            chat = single([c for c in chats if c['id'] == run['chat'] and not c.get('home')], 'bot chat')
+            if not chat:
                 raise ValueError('cannot verify dedicated Bot chat')
 
             durable = run.get('delivery') == 'local'
@@ -393,6 +468,24 @@ class Host:
                     raise ValueError('Goal delivery uncertain; reconcile original Chat, never resend')
                 run.update(status='running', goal_reconciled=True)
                 self.save(run)
+            turn = None
+            if monitors_failure(run) and not termination_request:
+                request = run.get('continuation_request') or run['goal_request']
+                checked = self.call('agent', 'wait', request, '--timeout', '1')
+                if request == run['goal_request']:
+                    turn = checked
+                if failed_turn(checked):
+                    if (checked.get('requestId'), checked.get('orcaSessionId')) != (request, run['chat']):
+                        raise ValueError('wrong failed turn or Chat')
+                    if not self._failure_stopped(run, chat.get('closed') is True):
+                        return view(run)
+                    failure = dict(status='done', result='unresolved', source='orca_failed_turn',
+                                   request_id=request, recorded_at=datetime.now(timezone.utc).isoformat(),
+                                   summary='Orca 确认模型回合异常退出，调查或交付未完成。保留已有证据和工作区改动。')
+                    run.update(status='closing', receipt=failure, bot_receipt=final)
+                    if not self.save(run):
+                        return view(run)
+                    return self._close(run, loop)
             if not final:
                 return view(run)
             # done can arrive while the session's Goal Stop hook is still evaluating.
@@ -401,7 +494,8 @@ class Host:
             if state != 'done' and not (durable and state is None and run.get('goal_request')):
                 return view(run)
             if 'goal_request' in run:
-                turn = self.call('agent', 'wait', run['goal_request'], '--timeout', '1')
+                if turn is None:
+                    turn = self.call('agent', 'wait', run['goal_request'], '--timeout', '1')
                 # Orca may expire its send receipt independently of the transcript.
                 expired = (durable and state == 'done' and turn.get('status') == 'unproven'
                            and turn.get('reason') == 'receipt_unavailable'
@@ -444,7 +538,12 @@ class Host:
             if inspect() != final:
                 raise ValueError('activity during settlement')
             run.update(receipt=final, status='closing')
-            self.save(run)
+            if not self.save(run):
+                return view(run)
+        return self._close(run, loop)
+
+    def _close(self, run, loop):
+        job = run['job']
         terminals = self.call('terminal', 'list', '--worktree', self.selector)
         term = single([t for t in terminals['terminals'] if t['handle'] == run['sender']], 'reply terminal')
         if term:
@@ -484,6 +583,7 @@ def await_final(host, loop, result, timeout=None, notify=None, *, deadline=None)
     if timeout is not None:
         deadline = time.monotonic() + number(timeout)
     seen = set()
+    next_check = None
     if result['status'] == 'running' and notify:
         notify(result)
     while result['status'] == 'running':
@@ -494,9 +594,13 @@ def await_final(host, loop, result, timeout=None, notify=None, *, deadline=None)
         if remaining <= 0:
             return dict(result, timed_out=True, occupied=True)
         if current.get('delivery') == 'local':
-            # No IPC, terminal or chat history is needed to notice a durable receipt.
-            if host.receipt(current):
+            # Check local receipts frequently. A failed model may never write one.
+            now = time.monotonic()
+            if next_check is None:
+                next_check = now + TURN_CHECK_SECONDS
+            if host.receipt(current) or (monitors_failure(current) and now >= next_check):
                 result = host.collect(loop, expected_tag=current['tag'])
+                next_check = now + TURN_CHECK_SECONDS
             if result['status'] == 'running':
                 time.sleep(min(2, remaining))
             continue

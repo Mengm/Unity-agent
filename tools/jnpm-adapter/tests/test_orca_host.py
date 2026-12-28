@@ -33,6 +33,7 @@ class LocalOrca:
         self.mails = []
         self.chats = []
         self.state = 'done'
+        self.agent_state = 'done'
         self.entries = []
         self.lost_goal = False
         self.goal_turn = 'own'
@@ -92,6 +93,10 @@ class LocalOrca:
                         orcaSessionId=self.chats[-1]['id'], requestId=args[2])
         if cmd == ('agent','read'):
             return dict(orcaSessionId=self.chats[-1]['id'],agent='claude',kind='chat',state=self.state,entries=self.entries)
+        if cmd == ('agent', 'show'):
+            chat = self.chats[-1]
+            place = dict(orcaSessionId=chat['id'], agent='claude', state=self.agent_state, mainAgentState='done')
+            return dict(orcaSessionId=chat['id'], kind='chat', places=[] if chat['closed'] else [place])
         if cmd == ('terminal','list'):
             return dict(terminals=[self.terminal] if self.terminal else [],truncated=False)
         if cmd == ('terminal','close'):
@@ -792,6 +797,90 @@ class HostedTests(HostFixture):
 
 
 class DurableTests(HostFixture):
+    def test_failed_model_without_receipt_releases_and_continues(self):
+        self.call.goal_outcome = 'failure'
+        self.call.state = None  # Orca recorded an error as the last entry, not a response.
+        events = []
+        def observe(event):
+            events.append(event)
+            if event.get('issue') == 80002:
+                raise KeyboardInterrupt
+        with patch('orca_host.TURN_CHECK_SECONDS', 0), self.assertRaises(KeyboardInterrupt):
+            resolve_continuously(self.host, self.loop, None, observe)
+        self.assertEqual(['running', 'done', 'running'], [e['status'] for e in events])
+        receipt = events[1]['receipt']
+        self.assertEqual(('unresolved', 'orca_failed_turn', 'request-1'),
+                         (receipt['result'], receipt['source'], receipt['request_id']))
+        self.assertEqual(80002, self.host.current()['job']['issue'])
+        self.assertEqual(2, len(self.call.chats))
+        self.assertEqual(1, sum(c[:2] == ('terminal', 'close') for c in self.call.calls))
+
+    def test_inconclusive_or_busy_turn_cannot_release(self):
+        self.host.start('resolve', self.loop, 80001)
+        self.call.goal_outcome = 'failure'
+        for status, turn, state, agent in [('timed_out', 'own', 'done', 'done'),
+                                           ('unproven', 'own', 'done', 'done'),
+                                           ('done', 'shared', 'done', 'done'),
+                                           ('done', 'own', 'working', 'done'),
+                                           ('done', 'own', None, 'working')]:
+            self.call.wait_status, self.call.goal_turn = status, turn
+            self.call.state, self.call.agent_state = state, agent
+            self.assertEqual('running', self.host.collect(self.loop)['status'])
+        self.call.chats[0]['closed'] = True
+        self.call.terminal = None
+        self.assertEqual('unresolved', self.host.collect(self.loop)['receipt']['result'])
+
+    def test_failed_plan_does_not_auto_settle(self):
+        self.host.start('plan', self.loop, 80001)
+        self.call.goal_outcome = 'failure'
+        self.assertEqual('running', self.host.collect(self.loop)['status'])
+
+    def test_failed_continuation_checks_binding_and_preserves_racing_receipt(self):
+        result = self.host.start('resolve', self.loop, 80001)
+        run = self.host.current()
+        run['continuation_request'] = 'end-request'
+        self.host.save(run)
+        self.call.end_turn = dict(status='done', turn='own', outcome='failure',
+                                  orcaSessionId='wrong', requestId='end-request')
+        with self.assertRaisesRegex(ValueError, 'wrong failed turn'):
+            self.host.collect(self.loop)
+        self.call.end_turn['orcaSessionId'] = result['chat']
+        def during_close(*args):
+            self.store()
+            return True
+        with patch.object(self.host, '_failure_stopped', side_effect=during_close):
+            self.assertEqual('running', self.host.collect(self.loop)['status'])
+        with patch.object(self.host, '_close', side_effect=OSError('interrupted')), self.assertRaises(OSError):
+            self.host.collect(self.loop)
+        self.assertEqual('local', self.host.current()['bot_receipt']['source'])
+        recovered = Host(self.root, self.root, self.call)
+        self.assertEqual('end-request', recovered.collect(self.loop)['receipt']['request_id'])
+
+    def test_requeue_unresolved_preserves_previous_result_and_attaches_only_its_dumps(self):
+        old = self.host.start('resolve', self.loop, 80001)
+        self.store()
+        self.host.collect(self.loop)
+        done = self.host.start('resolve', self.loop, 80002)
+        self.store('verified', mrs=[MR])
+        self.host.collect(self.loop)
+        dumps = [dict(path='C:/case/one.dmp', sha256='a' * 64)]
+        with self.assertRaisesRegex(ValueError, 'unresolved'):
+            self.host.requeue(self.loop, {old['tag']: dumps, done['tag']: dumps})
+        self.assertEqual([], self.loop.scan()['pending'])
+        self.assertEqual([80001], self.host.requeue(self.loop, {old['tag']: dumps}))
+        with self.assertRaisesRegex(ValueError, 'retried'):
+            self.host.requeue(self.loop, {old['tag']: dumps})
+        with self.assertRaisesRegex(ValueError, 'requires resolve'):
+            self.host.start('plan', self.loop, 80001)
+        self.host.start('resolve', self.loop, None)
+        job = self.host.current()['job']
+        self.assertEqual((80001, 2, dumps), (job['issue'], job['generation'], job['dumps']))
+        self.assertIn('C:/case/one.dmp', self.call.goal)
+        with transaction(self.loop.path) as db:
+            previous = db.execute("SELECT * FROM jobs WHERE chat=?", (old['tag'],)).fetchone()
+            self.assertEqual((0, 'done', 'unresolved'),
+                             (previous['current'], previous['state'], json.loads(previous['report'])['receipt']['result']))
+
     def store(self, result='unresolved', **fields):
         run = self.host.current()
         body = run['tag'] + ' ' + json.dumps(dict(status='done', result=result, summary='结论', **fields))
