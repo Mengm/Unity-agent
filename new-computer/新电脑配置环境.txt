@@ -1,0 +1,33 @@
+1 环境搭建
+安装AI软件：
+codex cli, claude code cli, antigratiy cli，multica cli
+
+江南工作台安装：https://workflow.jn.bytedance.net/desktop/download
+安装git软件
+
+
+2 配置环境
+  git ssh
+  登录江南工作台,完成配置p4 安装和账号
+  登录飞书cli,配置飞书机器人skill
+  登录jnpm cli，配置token https://jn-pm.bytedance.net/my/account?type=accessToken
+  afred token
+  bytedance codebase 配置  
+  p4 仓库创建
+  git 仓库创建：使用ssh clone 仓库
+	https://code.byted.org/jng/jnunity-packages
+	https://code.byted.org/jng/jnunity
+  配置代理 https://bytedance.larkoffice.com/wiki/L6Z2w09HViUWYYkldJPcFy6Fn8s
+  
+3 安装编译软件
+  查看clone好的unity 仓库https://code.byted.org/jng/jnunity，读取代码安装必要的编译软件
+  msbuild
+  perl
+
+4 搭建AI小队
+  一套skill agent 定义
+
+5 搭建测试环境  
+  test agent
+  https://code.byted.org/jng/auto_perf
+  https://bytedance.larkoffice.com/wiki/Q853w9KKAiArrAkIYCXcb5ocnIc
