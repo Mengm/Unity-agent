@@ -1,4 +1,4 @@
-"""Deterministic T3 change selector. Does not execute task data."""
+"""Deterministic T3 change selector. Separates test execution skills from diagnostic tools."""
 import hashlib
 import json
 import os
@@ -76,63 +76,120 @@ def patch_spec(path, repo, claims, manifest=None):
     return spec
 
 
-# Each entry is an evidence requirement. Tool lists are implementation choices, not commands.
+def _gate(tools, criterion, diagnostics="", *, show_diagnostics=False):
+    return {
+        "tools": tools.split(),
+        "diagnostics": diagnostics.split(),
+        "criterion": criterion,
+        "show_diagnostics": show_diagnostics,
+    }
+
+
+# Each gate binds ONLY test-execution skills/runners in `tools` (or delivery tools for `delivery`).
+# Diagnostic/inspection/debugging tools live in `diagnostics` and surface only on failure or explicit diagnostic claims.
 GATES = {
-    "tai": ("tai_validate", "核对 TAI 实例、编译、目标关卡、加载状态及新增错误"),
-    "tai_camera": ("tai_camera_validate", "在同一 TAI 关卡逐书签核实位姿、工作集预热、截图及回调清理"),
-    "identity": ("cli cli_host", "T3 CLI 核对项目、Editor 进程和实际程序"),
-    "scope": ("scope verify review", "核对授权、任务差异、基线、实际启动产物和测试范围"),
-    "classify": ("review", "有未识别变更，复核影响并补路由，不能自动放行"),
-    "compile": ("build ci", "同候选 WinEditor Release 编译成功，其他目标另验证"),
-    "managed": ("cli local_compile runner pcc", "核实目标及脚本编译，local_compile_check 仅覆盖 Windows64 PUBLISH_VERSION"),
-    "lod": ("cli lod", "Edit Mode 下验证 LOD 采样、调度、复用及清理"),
-    "native": ("native utp summary proof", "必测全名、重复数、进程和完成事件匹配，零用例不通过"),
-    "redgreen": ("native runner feature", "旧版同例同断言命中目标失败，新版通过；缺对照时记录缺口"),
-    "package": ("env cli cli_host", "修改包、实际解析路径、程序集与候选匹配"),
-    "editmode": ("runner proof", "目标 EditMode 用例已执行，NUnit 结果和预定集合一致"),
-    "playmode": ("cli gametest runner proof feature", "目标 PlayMode 或已确定的业务场景断言命中"),
-    "preview": ("cli runner proof", "Inspector 首帧、稳定后 GPU 绑定、销毁及边界值，需专项夹具"),
-    "binding": ("runtime rdc bc7", "按样本、阶段和纹理类别核对 GPU 绑定及回退原因"),
-    "backend": ("cli gametest snapshot vlog", "核对图形 API、设备、开关、验证层生效及新增错误指纹"),
-    "render": ("qa gmcli report screen", "同路点运行，分别核对正常图、缺失、救援、异常图"),
-    "shader": ("shader runtime rdc", "编译变体并确认目标材质、实际 pass 和绑定"),
-    "parallel": ("parallel prof runtime", "关闭与开启并行的路径、提交顺序、实际工作线程和输出对照"),
-    "lifetime": ("native watch runtime cdb", "并发、取消、重复请求、退出、回调和清理顺序，检查泄漏与挂起"),
-    "stream": ("feature qa watch runtime", "实际加载和卸载，切场景后核对在途引用及资源回收"),
-    "player": ("ci cdb watch", "Windows Player 实际构建和进程，核对关窗、重入、清理和退出码"),
-    "device": ("adb android", "真机安装包、架构、版本与 PID 一致，目标路径命中"),
-    "lua": ("lua luaci", "离线 Mock、单元和相关 Bot 用例"),
-    "feature": ("cli gametest devprobe feature luac runtime gm", "在目标环境读取业务状态和反例"),
-    "assets": ("artifact export jnfs silk", "导出清单、包映射、资源引用或场景层与改动匹配"),
-    "perf": ("prof capture data perf", "工作量一致，预定预算、分位耗时、噪声范围和副作用"),
-    "memory": ("snap vram", "同检查点、同采样方式，区分驻留、峰值与未释放"),
-    "incident": ("gpm dump adp", "校验事故构建和证据，区分直接原因与根因"),
-    "delivery": ("mr batch ticket", "真实仓、源目标、提交、工单回读，写入单独授权"),
-    "docs": ("review", "核实结论、路径、命令和数字来源"),
-    "skinning": ("gpu runtime", "专项测试的入口、批次、渲染器数量和基准结果"),
+    "tai": _gate("tai_validate", "核对 TAI 实例、编译、目标关卡、加载状态及新增错误"),
+    "tai_camera": _gate("tai_camera_validate", "在同一 TAI 关卡逐书签核实位姿、工作集预热、截图及回调清理"),
+    "identity": _gate("cli cli_host", "T3 CLI 核对项目、Editor 进程和实际程序"),
+    "scope": _gate("scope verify", "核对授权、任务差异、基线、实际启动产物和测试范围"),
+    "classify": _gate("", "有未识别变更，复核影响并补路由，不能自动放行"),
+    "compile": _gate("build", "同候选 WinEditor Release 编译成功，其他目标另验证", "ci"),
+    "managed": _gate("cli local_compile runner pcc", "核实目标及脚本编译，local_compile_check 仅覆盖 Windows64 PUBLISH_VERSION"),
+    "lod": _gate("cli lod", "Edit Mode 下验证 LOD 采样、调度、复用及清理"),
+    "native": _gate("native utp summary proof", "必测全名、重复数、进程和完成事件匹配，零用例不通过", "cdb"),
+    "redgreen": _gate("native runner feature qa_test_bug", "旧版同例同断言命中目标失败，新版通过；缺对照时记录缺口"),
+    "bug_repro": _gate("qa_test_bug live_test qa_env", "按 Bug 单或复现步骤在目标环境复现并验证修复后通过", "watch runtime luac gm"),
+    "package": _gate("env cli cli_host", "修改包、实际解析路径、程序集与候选匹配"),
+    "editmode": _gate("runner proof", "目标 EditMode 用例已执行，NUnit 结果和预定集合一致"),
+    "playmode": _gate("cli gametest runner proof feature", "目标 PlayMode 或已确定的业务场景断言命中", "runtime"),
+    "preview": _gate("cli runner proof", "Inspector 首帧、稳定后 GPU 绑定、销毁及边界值，需专项夹具", "rdc"),
+    "binding": _gate("cli gametest qa", "按样本、阶段和纹理类别核对 GPU 绑定及回退原因", "rdc runtime"),
+    "backend": _gate("cli gametest", "核对图形 API、设备、开关、验证层生效及新增错误指纹", "snapshot rdc"),
+    "render": _gate("qa gmcli report screen", "同路点运行，分别核对正常图、缺失、救援、异常图", "rdc snapshot"),
+    "flicker": _gate("flicker", "连续画面录屏与时间戳证据核对无闪烁异常", "rdc"),
+    "ue_compare": _gate("ue_compare", "Unity 与 UE 同视角多机位画面对标核验", "rdc"),
+    "shader": _gate("qa", "编译变体并确认目标材质、实际 pass 与画面正确", "shader rdc runtime"),
+    "parallel": _gate("runner cli", "关闭与开启并行的路径、提交顺序、实际工作线程和输出对照", "prof runtime"),
+    "lifetime": _gate("native runner", "并发、取消、重复请求、退出、回调和清理顺序，检查泄漏与挂起", "watch runtime cdb"),
+    "stream": _gate("feature qa", "实际加载和卸载，切场景后核对在途引用及资源回收", "watch runtime"),
+    "player": _gate("win_dlls win_gameassembly runner", "Windows Player 实际构建和进程，核对启动、关窗、重入、清理和退出码", "ci cdb watch"),
+    "device": _gate("android_workflow", "真机编译部署、安装包、架构、版本与 PID 一致，目标路径命中", "adb android"),
+    "lua": _gate("lua luaci", "离线 Mock、单元和相关 Bot 用例", "luac"),
+    "feature": _gate("cli gametest devprobe feature live_test qa_env testmate bot_cli", "在目标环境读取业务状态并验证正向与反例", "luac runtime gm"),
+    "assets": _gate("export", "导出清单、包映射、资源引用或场景层与改动匹配", "artifact jnfs silk"),
+    "timeline": _gate("timeline_repro timeline_test", "按精确复现步骤播放 Timeline/脚本动画并核对录屏与对照结果", "watch"),
+    "level_assembly": _gate("level_assembly", "拼接关卡配置扫描与运行时块内实体核对通过", "silk"),
+    "combat": _gate("combat_test skill_group_test skill_plugin_test", "战斗技能帧、技能组/插件装配释放、伤害/Buff 与双端一致", "luac gm"),
+    "influence": _gate("influence_test", "Influence 静态/语义与运行时触发、生效、移除清理全通过", "luac gm"),
+    "monster": _gate("monster_test", "怪物配置链、AI/技能/词缀/表现与运行时行为通过", "luac gm"),
+    "mecha": _gate("mecha_test", "战甲配置、模型动作、属性成长、持久化与双端一致", "artifact runtime"),
+    "weapon": _gate("weapon_test", "武器模型配置、资源闭包、挂点、变形与显隐状态机通过", "artifact runtime"),
+    "baymax": _gate("baymax_test", "Baymax AI 接口静态检查与运行时回放用例通过", "luac"),
+    "task_chain": _gate("qa_task fuben_test", "任务链/副本目标流程、AI 节点与实机执行通过", "luac gm"),
+    "hotfix": _gate("hotfix_test", "客户端 hotfix 或服务端 runscript 热更前后独立只读验证通过", "luac"),
+    "perf": _gate("capture", "工作量一致，预定预算、分位耗时、噪声范围和副作用", "prof data perf", show_diagnostics=True),
+    "memory": _gate("", "同检查点、同采样方式，区分驻留、峰值与未释放", "snap vram", show_diagnostics=True),
+    "incident": _gate("", "校验事故构建和证据，区分直接原因与根因", "gpm dump adp", show_diagnostics=True),
+    "delivery": _gate("mr batch ticket", "真实仓、源目标、提交、工单回读，写入单独授权"),
+    "docs": _gate("", "核实结论、路径、命令和数字来源"),
+    "skinning": _gate("gpu", "专项测试的入口、批次、渲染器数量和基准结果", "runtime rdc"),
 }
+
+# Structured precision rules: (regex, gates, repos_or_None)
+# repos restricts file-path matching to specific repo namespaces; symbol matching still applies when relevant.
 RULES = [
-    (r"streaminglod|streaming_lod", "lod"),
-    (r"inspector|previewtexturemanager|vtpreview", "preview"),
-    (r"astc|bc7|vkimage|textureimporter|asyncuploadtexture", "binding"),
-    (r"vulkan|/vk[a-z]|d3d1[12]|gfxdevice|render[.-]?pipeline|rendergraph|/rdg\b|renderpass|\.shader$|\.compute$|\.hlsl$", "backend render"),
-    (r"\.(shader|compute|hlsl|cginc|shadergraph)$", "shader backend render"),
-    (r"parallelsubmit|parallelrecord|parallelpass|rendergraph|/rdg/|executerenderpass", "parallel backend render"),
-    (r"jnfs|jnfilesystem|persistentmanager|asyncunload|assetbundle|materialloadscheduling", "lifetime stream"),
-    (r"winplayer|winmain\.cpp|wm_close|playercleanup|doquit", "player lifetime"),
-    (r"gpuskinn", "skinning backend render"),
-    (r"/(android|androidplayer)/|libunity\.so", "device"),
-    (r"export.scene|\.prefab$|\.asset$|\.unity$|\.meta$|/silk|manifest\.json", "assets"),
-    (r"\.lua$", "lua feature"),
+    (r"streaminglod|streaming_lod", "lod", None),
+    (r"previewtexturemanager|vtpreview|inspectorvt|gameobjectinspector", "preview", None),
+    (r"astc|bc7|asyncuploadtexture|copytexture", "binding", None),
+    (r"(?:^|[/_-])vkimage", "binding", ("engine", "packages")),
+    (r"vulkan|/(?:vk|d3d1[12])[a-z0-9_.-]*|gfxdevice|render[.-]?pipeline|rendergraph|/rdg(?:/|$)|renderpass", "backend render", ("engine", "packages")),
+    (r"\.(?:shader|compute|hlsl|cginc|shadergraph)$", "shader backend render", None),
+    (r"parallelsubmit|parallelrecord|parallelpass|rendergraph|/rdg/|executerenderpass", "parallel backend render", ("engine", "packages")),
+    (r"jnfs|jnfilesystem|persistentmanager|asyncunload|assetbundle|materialloadscheduling", "lifetime stream", None),
+    (r"winplayer|winmain\.cpp|wm_close|playercleanup|doquit", "player lifetime", ("engine",)),
+    (r"gpuskinn", "skinning backend render", ("engine", "packages")),
+    (r"/(?:android|androidplayer)/|libunity\.so", "device", None),
+    (r"export[_-]?scene|\.prefab$|\.unity$|/silk/|blockv2~", "assets", None),
+    (r"\.lua$", "lua feature", None),
+    (r"timeline|cutscene|script[_-]?anim", "timeline", ("project",)),
+    (r"level[_-]?assembly|拼接关卡", "level_assembly", ("project",)),
+    (r"skill_frame|combat_skill|skill_group|skill_plugin|influence_action|buff_handler", "combat", ("project",)),
+    (r"influence_data|influence_test|/influence/", "influence", ("project",)),
+    (r"monster_affix|monster_ai|monster_data|monster4d|/monster/", "monster", ("project",)),
+    (r"/mecha/|mecha_data|tiangongyi", "mecha", ("project",)),
+    (r"weapon_model|weapon_data|item_model_behave", "weapon", ("project",)),
+    (r"baymax|/flowchart/", "baymax", ("project",)),
+    (r"chain_task|task_chain|fuben_auto_test", "task_chain", ("project",)),
+    (r"hotfix|runscript", "hotfix", ("project",)),
 ]
+
+KNOWN_RULE_EXTS = (".lua", ".shader", ".hlsl", ".cginc", ".compute", ".shadergraph", ".prefab", ".unity")
+EDITOR_CS = re.compile(r"/(?:game)?editor/|/editor[_-]?tools?/|editor\.cs$")
+EDITMODE_TEST_CS = re.compile(r"/editmode[^/]*/|editmodetest")
+PLAYMODE_TEST_CS = re.compile(r"/playmode[^/]*/|playmodetest")
+GENERIC_TEST_CS = re.compile(r"/tests?/")
+
 CLAIMS = {
     "tai": "tai",
     "tai-camera": "tai tai_camera",
     "fix": "redgreen",
+    "bug": "bug_repro",
     "performance": "perf",
     "memory": "memory",
     "crash": "incident",
     "graphics": "backend render",
+    "flicker": "flicker",
+    "ue-compare": "ue_compare",
+    "timeline": "timeline",
+    "level-assembly": "level_assembly",
+    "combat": "combat",
+    "influence": "influence",
+    "monster": "monster",
+    "mecha": "mecha",
+    "weapon": "weapon",
+    "baymax": "baymax",
+    "task": "task_chain",
+    "hotfix": "hotfix",
     "android-device": "device",
     "winplayer": "player",
     "delivery": "delivery",
@@ -156,6 +213,15 @@ def load_tools():
 
 
 TOOLS = load_tools()
+
+
+def gate_diagnostics(gate_id):
+    """Return resolved diagnostic tool hints for a gate (used on failure or explicit diagnostic claims)."""
+    meta = GATES.get(gate_id)
+    if not meta:
+        return []
+    return [dict(id=tid, name=TOOLS[tid]["name"], entry=TOOLS[tid]["entry"])
+            for tid in meta["diagnostics"] if tid in TOOLS]
 
 
 def load_catalog():
@@ -216,22 +282,34 @@ def plan(spec):
             known = True
         if repo == "packages":
             add("package", raw)
-        if p.endswith((".cs", ".asmdef", ".asmref")):
-            add("managed editmode", raw)
+        if p.endswith(("manifest.json", "packages-lock.json")):
+            add("package", raw)
+            known = True
+        if p.endswith((".cs.meta", ".asmdef.meta", ".asmref.meta")):
+            add("managed", raw)
+            known = True
+        elif p.endswith((".cs", ".asmdef", ".asmref")):
+            add("managed", raw)
             if repo == "engine":
                 add("compile", raw)
-            if not re.search("/(editor|tests?)/", p):
+            if PLAYMODE_TEST_CS.search(p):
                 add("playmode", raw)
+            elif EDITOR_CS.search(p) or EDITMODE_TEST_CS.search(p) or GENERIC_TEST_CS.search(p):
+                add("editmode", raw)
+            else:
+                add("editmode playmode", raw)
             known = True
-        for pattern, gates in RULES:
+        for pattern, gates, repos in RULES:
+            if repos is not None and repo not in repos:
+                continue
             if re.search(pattern, p):
                 add(gates, raw)
-                if p.endswith((".lua", ".shader", ".hlsl", ".cginc", ".compute", ".shadergraph", ".asset", ".prefab", ".unity", ".meta")):
+                if p.endswith(KNOWN_RULE_EXTS) or "blockv2~" in p:
                     known = True
         if not known:
             add("classify", raw)
     for symbol in spec.get("symbols", []):
-        for pattern, gates in RULES:
+        for pattern, gates, _ in RULES:
             if re.search(pattern, symbol, re.I):
                 add(gates, "symbol=" + symbol)
     for cue in spec.get("claims", []):
@@ -263,10 +341,15 @@ def plan(spec):
             opt = OFFLINE_OPTIONS[key]
             gates.append(dict(id=key, tools=[opt["tool"]], why=[key], criterion=opt["criterion"]))
     for key, why in chosen.items():
-        ids, criterion = GATES[key]
-        ids = ids.split()
+        meta = GATES[key]
+        ids = meta["tools"]
         require(all(t in TOOLS for t in ids), "unregistered tool")
-        gates.append(dict(id=key, tools=ids, why=why, criterion=criterion))
+        expected_role = "delivery" if key == "delivery" else "test"
+        require(all(TOOLS[t]["role"] == expected_role for t in ids), f"non-{expected_role} tool in gate {key}")
+        row = dict(id=key, tools=ids, why=why, criterion=meta["criterion"])
+        if meta["show_diagnostics"] and meta["diagnostics"]:
+            row["diagnostics"] = meta["diagnostics"]
+        gates.append(row)
     body = dict(mode=allowed, inputs=fingerprint(spec), gates=gates, schema=1,
                 scope_delta=spec.get("scope_delta", {}))
     if allowed != "replay":

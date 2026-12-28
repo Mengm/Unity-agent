@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | [TAI 普通与复合关卡](tai.md) | tai | 按 tai-validate 核对编译、开关关卡、加载和新增日志 |
 | [TAI 相机巡检](tai-camera.md) | tai_camera（先完成 tai） | 完成 VH.tai 后按 tai-camera-validate 逐点核对位姿、预热、画面与回调 |
-| [QA 路点规划](qa-scope.md) | qa_scope、render | 真实配置中按场景和板块得到相同路线 |
+| [QA 路点规划](qa-scope.md) | qa_scope | 真实配置中按场景和板块得到相同路线 |
 | [Silk 动态图层](silk-layers.md) | silk_layers、assets | 名称、ID 与导出资产头 |
 | [StreamingLOD 调度](streaming-lod.md) | lod | Edit Mode 采样、预算和复用 |
 | [进场、切场与卸载](scene-loading.md) | stream、feature | 运行时玩家、场景和资源释放 |

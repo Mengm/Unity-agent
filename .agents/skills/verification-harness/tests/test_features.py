@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 HERE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(HERE / "scripts"))
+import recovery
 import runner
 import selector
 from adapters import offline_queries as oq
@@ -34,12 +35,14 @@ class T3Features(unittest.TestCase):
                                           "engine/AsyncUnload.cpp", "project/Silk/BlockV2~/block.bin"])
         plan = runner.select(spec)[1]
         self.assertEqual({f["id"] for f in plan["features"]},
-                         {"qa-scope", "render-route", "scene-loading", "streaming-lod", "silk-layers"})
+                         {"render-route", "scene-loading", "streaming-lod", "silk-layers"})
         self.assertTrue(all(Path(f["recipe"]).is_file() for f in plan["features"]))
         self.assertFalse(plan["adapters"])
         self.assertTrue({"native", "lod", "render", "stream", "assets"} <= {g["id"] for g in plan["gates"]})
         spec["qa_scope"] = self.qa
-        self.assertEqual(runner.select(spec)[1]["adapters"], {"qa_scope": "offline"})
+        p2 = runner.select(spec)[1]
+        self.assertEqual(p2["adapters"], {"qa_scope": "offline"})
+        self.assertIn("qa-scope", {f["id"] for f in p2["features"]})
 
     def test_history_routes_are_hints_only(self):
         cases = {
@@ -139,10 +142,19 @@ class T3Features(unittest.TestCase):
             self.assertIn("qa-scope.md", runner.status(task)["hold"])
 
     def test_catalog_tools_and_claims_consistency(self):
-        gate_tools = {t for ids, _ in selector.GATES.values() for t in ids.split()}
+        gate_tools = {t for meta in selector.GATES.values() for t in meta["tools"]}
+        gate_diags = {t for meta in selector.GATES.values() for t in meta["diagnostics"]}
         option_tools = {opt["tool"] for opt in oq.OPTIONS.values()}
-        referenced = gate_tools | option_tools
+        referenced = gate_tools | gate_diags | option_tools
         self.assertEqual(set(selector.TOOLS), referenced)
+        for tid, info in selector.TOOLS.items():
+            self.assertIn(info["role"], {"test", "diagnostic", "delivery"}, tid)
+        for gid, meta in selector.GATES.items():
+            expected_role = "delivery" if gid == "delivery" else "test"
+            for tid in meta["tools"]:
+                self.assertEqual(selector.TOOLS[tid]["role"], expected_role, f"{gid}.tools -> {tid}")
+            for tid in meta["diagnostics"]:
+                self.assertEqual(selector.TOOLS[tid]["role"], "diagnostic", f"{gid}.diagnostics -> {tid}")
         for cue, targets in selector.CLAIMS.items():
             for gate in targets.split():
                 self.assertIn(gate, selector.GATES, f"claim {cue} -> {gate}")
@@ -156,6 +168,77 @@ class T3Features(unittest.TestCase):
         readme = (features_dir / "README.md").read_text(encoding="utf-8")
         linked = set(re.findall(r"\]\(([\w-]+)\.md\)", readme))
         self.assertEqual(linked, md_ids)
+
+    def test_precision_matching_eliminates_false_positives(self):
+        # Editor C# under GameEditor/ must not trigger playmode.
+        p = selector.plan(dict(files=["project/client/Assets/Scripts/GameEditor/Tools/MyTool.cs"]))
+        ids = {g["id"] for g in p["gates"]}
+        self.assertTrue({"managed", "editmode"} <= ids)
+        self.assertNotIn("playmode", ids)
+
+        # Ordinary Inspector C# must not trigger VT preview or playmode.
+        p = selector.plan(dict(files=["project/client/Assets/Scripts/Editor/FooInspector.cs"]))
+        ids = {g["id"] for g in p["gates"]}
+        self.assertNotIn("preview", ids)
+        self.assertNotIn("playmode", ids)
+
+        # .cs.meta and manifest.json must not trigger assets.
+        p_meta = selector.plan(dict(files=["project/client/Assets/Scripts/Foo.cs.meta"]))
+        self.assertNotIn("assets", {g["id"] for g in p_meta["gates"]})
+        self.assertIn("managed", {g["id"] for g in p_meta["gates"]})
+        p_manifest = selector.plan(dict(files=["project/client/Packages/manifest.json"]))
+        self.assertNotIn("assets", {g["id"] for g in p_manifest["gates"]})
+        self.assertIn("package", {g["id"] for g in p_manifest["gates"]})
+
+        # PlayMode test file triggers playmode, not editmode.
+        p_pm = selector.plan(dict(files=["project/client/Assets/Tests/PlayMode/CombatPlayModeTests.cs"]))
+        ids_pm = {g["id"] for g in p_pm["gates"]}
+        self.assertIn("playmode", ids_pm)
+        self.assertNotIn("editmode", ids_pm)
+
+        # Shader change keeps shader.tools strictly test-only (no rdc/shader-variant-analyzer) and no noisy qa-scope.
+        p_sh = selector.plan(dict(files=["project/client/Assets/Shaders/Test.shader"]))
+        gates_sh = {g["id"]: g for g in p_sh["gates"]}
+        self.assertEqual(gates_sh["shader"]["tools"], ["qa"])
+        self.assertNotIn("diagnostics", gates_sh["shader"])
+        self.assertNotIn("qa-scope", {f["id"] for f in p_sh["features"]})
+
+        # VKRenderPass matches vulkan-readback without false-firing vulkan-validation.
+        p_vk = selector.plan(dict(files=["engine/Runtime/GfxDevice/vulkan/VKRenderPass.cpp"]))
+        fids = {f["id"] for f in p_vk["features"]}
+        self.assertIn("vulkan-readback", fids)
+        self.assertNotIn("vulkan-validation", fids)
+
+    def test_bug_repro_domain_skills_and_failure_diagnostics(self):
+        cases = [
+            (dict(files=["project/note.md"], claims=["bug"]), "bug_repro", "qa_test_bug"),
+            (dict(files=["project/note.md"], claims=["flicker"]), "flicker", "flicker"),
+            (dict(files=["project/Assets/Cutscene/Intro.playable"]), "timeline", "timeline_repro"),
+            (dict(files=["engine/PlatformDependent/AndroidPlayer/Main.cpp"]), "device", "android_workflow"),
+            (dict(files=["engine/PlatformDependent/WinPlayer/WinMain.cpp"]), "player", "win_dlls"),
+            (dict(files=["project/code/LuaScripts/client/combat/skill_frame.lua"]), "combat", "combat_test"),
+            (dict(files=["project/code/LuaScripts/share/monster/monster_ai.lua"]), "monster", "monster_test"),
+            (dict(files=["project/code/LuaScripts/share/influence/influence_data.lua"]), "influence", "influence_test"),
+            (dict(files=["project/tools/flowchart/baymax/boss.json"]), "baymax", "baymax_test"),
+        ]
+        for spec, expected_gate, expected_tool in cases:
+            with self.subTest(gate=expected_gate):
+                p = selector.plan(spec)
+                gates = {g["id"]: g for g in p["gates"]}
+                self.assertIn(expected_gate, gates)
+                self.assertIn(expected_tool, gates[expected_gate]["tools"])
+                for tid in gates[expected_gate]["tools"]:
+                    self.assertEqual(selector.TOOLS[tid]["role"], "test")
+
+        # Explicit diagnostic claim surfaces diagnostics cleanly without pretending they are test runners.
+        p_crash = selector.plan(dict(files=["project/note.md"], claims=["crash"]))
+        inc = {g["id"]: g for g in p_crash["gates"]}["incident"]
+        self.assertEqual(inc["tools"], [])
+        self.assertEqual(inc["diagnostics"], ["gpm", "dump", "adp"])
+
+        # Failure attaches diagnostic hints to error record on demand.
+        err = recovery.failure("render", {"state": "pending"}, self.root, ValueError("white screen"))
+        self.assertEqual([d["id"] for d in err["diagnostics"]], ["rdc", "snapshot"])
 
     def test_learning_not_in_unconditional_watched_files(self):
         (self.root / "note.md").write_text("test")

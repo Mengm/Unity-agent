@@ -11,7 +11,7 @@ description: 在普通对话或 auto-goal 中按 Git / P4 差异选测并验证 
 ## 执行入口与边界
 
 1. **入口选择**：普通对话直接用 [harness.py](scripts/harness.py) 的 `plan` / `start`；已有 auto-goal 任务时沿用原 ID 并遵循[隔离测试流程](../auto-goal/references/verification.md)（主控用 `task.py harness` 登记，派 `unity_tester` 独立执行）。
-2. **选测与取证**：按改动、基线、候选、环境和验收声明选测，核对 [工具索引](scripts/tools.json) 真实入口。自动检查用 `run`，其余按计划执行并用 `verify` 绑定原始文件。Editor 操作优先项目 T3 Unity CLI，先核对进程、工程和产物。
+2. **选测与取证**：按改动仓库、路径边界、代码符号和验收声明精准选测。计划的 `gates[].tools` 只列出真正的测试执行 / Bug 复现 Skill 与运行器（见 [工具索引](scripts/tools.json) 中 `role=test`），查数据与调试排障工具（`role=diagnostic`）仅在检查失败写 `error.json` 或显式 `crash`/`memory`/`performance` 声明时提供。自动检查用 `run`，其余按计划执行并用 `verify` 绑定原始文件。Editor 操作优先项目 T3 Unity CLI，先核对进程、工程和产物。
 3. **失败与刷新**：区分环境、覆盖不足和产品问题；仅验收或只读请求不得改产品。同类重复失败先记 `pivot`，跨仓连续三轮失败停止并报告。输入、候选或配置变化后用 `harness ID 配置文件` 刷新原记录。
 4. **复核与放行**：核对原始输出，区分自查和独立复核，只在 `audit.ready` 为真且全部要求覆盖后通过。历史回放使用独立 `--root` 与 `mode=replay`，明确实跑与归档范围，绝不放行当前产品。
 

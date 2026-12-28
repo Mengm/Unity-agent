@@ -21,8 +21,8 @@
 ```
 
 - `git` 支持 `engine` 和 `packages`，`base` 取与 `HEAD` 的共同祖先，省略时从 `HEAD` 起算，包含暂存、未暂存、未忽略的新文件及删除。P4 用 `"p4":{"root":"Project-T3","change":"default"}` 或具体编号。显式文件使用 `engine/…`、`packages/…`、`project/client/…`，删除项另列入 `deleted`。跨仓按用户要求确认范围，分仓执行时标 `cross_repo:true`。
-- 按实际任务补 `symbols`、`claims`（可用键以 [selector.py](../scripts/selector.py) 的 `CLAIMS` 为准），用 `required` 增补检查，用 `independent` 指定需独立复核的检查。均为字符串数组，检查名不带 `VH.`。未知变更需复核 `classify` 并补全范围。
-- 从计划的 `gates[].why` 和 `tools` 核对命中原因与工具。在 PowerShell 中将 `$spec` 指向本轮配置。仅规划时可只提供 `files`、`git` 或 `p4` 和验收声明。执行时用完整配置，脚本默认从当前工作区解析路径。
+- 按实际任务补 `symbols`、`claims`（可用键以 [selector.py](../scripts/selector.py) 的 `CLAIMS` 为准，支持 `bug` 复现验证、`fix` 红绿对照、`tai`/`tai-camera`、玩法专项及性能/内存/崩溃排查等），用 `required` 增补检查，用 `independent` 指定需独立复核的检查。均为字符串数组，检查名不带 `VH.`。未知变更需复核 `classify` 并补全范围。
+- 从计划的 `gates[].why` 和 `tools` 核对命中原因与测试执行入口（[tools.json](../scripts/tools.json) 中 `role=test` 只做测试执行，`role=diagnostic` 仅在失败 `error.json` 或显式排障声明时提示）。在 PowerShell 中将 `$spec` 指向本轮配置。仅规划时可只提供 `files`、`git` 或 `p4` 和验收声明。执行时用完整配置，脚本默认从当前工作区解析路径。
 
 ## 选择一个入口
 

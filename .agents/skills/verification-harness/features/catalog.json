@@ -9,15 +9,15 @@
   },
   {
     "id": "qa-scope",
-    "gates": ["qa_scope", "render"],
+    "gates": ["qa_scope"],
     "match": "scene_waypoints|plan_scope\\.py|auto_map_running",
-    "match_gates": ["feature", "classify"],
+    "match_gates": ["render", "feature", "classify"],
     "auto_gate": "qa_scope"
   },
   {
     "id": "silk-layers",
     "gates": ["silk_layers"],
-    "match": "silk|blockv2|_streaming\\.prefab|customlayer",
+    "match": "blockv2|_streaming\\.prefab|customlayer|[\\\\/]silk[\\\\/]",
     "match_gates": ["assets", "managed", "native", "feature", "classify"],
     "auto_gate": "silk_layers"
   },
@@ -42,7 +42,7 @@
   },
   {
     "id": "inspector-vt",
-    "match": "vtpreview|previewtexturemanager|gameobjectinspector|inspectorvt|877525",
+    "match": "vtpreview|previewtexturemanager|gameobjectinspector|inspectorvt",
     "match_gates": ["preview", "binding", "native", "managed"],
     "fallback": true
   },
@@ -54,43 +54,43 @@
   },
   {
     "id": "vulkan-readback",
-    "match": "asyncreadback|asyncgpureadback|vkreadback|vkrenderpass|vkimage|gfxdevicevk|setbufferdata",
+    "match": "asyncreadback|asyncgpureadback|vkreadback|vkrenderpass|gfxdevicevk|setbufferdata",
     "match_gates": ["backend", "parallel", "native", "managed", "binding"],
     "fallback": true
   },
   {
     "id": "vulkan-validation",
-    "match": "vulkan|[\\\\/]vk[a-z]|gfxdevicevk|vuid-|querynotreset|inputattachment",
+    "match": "vkquery|vuid-|querynotreset|inputattachment|validationlayer|invalidimagelayout",
     "match_gates": ["backend", "shader", "render", "native", "managed"],
     "fallback": true
   },
   {
     "id": "vg-streaming",
-    "match": "vgstreaming|virtualgeometry|878652",
+    "match": "vgstreaming|virtualgeometry",
     "match_gates": ["editmode", "managed", "render", "native"],
     "fallback": true
   },
   {
     "id": "silk-dispose",
-    "match": "streamingassetecsloaderv2|879387",
+    "match": "streamingassetecsloaderv2",
     "match_gates": ["editmode", "managed", "playmode", "feature"],
     "fallback": true
   },
   {
     "id": "serialization-reload",
-    "match": "serializationcache|monoscriptcache|transferscriptingobject|executeserializationcommands|reloadprobe|852349|861837|866108",
+    "match": "serializationcache|monoscriptcache|transferscriptingobject|executeserializationcommands|reloadprobe",
     "match_gates": ["native", "managed", "editmode"],
     "fallback": true
   },
   {
     "id": "svt-residency",
-    "match": "residencymanager|granite|virtualtextur|svt(?:cache|tile|upload|[\\\\/])|865645|879704",
+    "match": "residencymanager|granite|virtualtextur|svt(?:cache|tile|upload|[\\\\/])",
     "match_gates": ["native", "managed", "binding", "render"],
     "fallback": true
   },
   {
     "id": "archive-open",
-    "match": "archiveopenfailure|archivestoragereader|archivereadfile|jnencoded(?:readfile|filereader)|openfilecache|asyncreadmanagerthreaded|878864",
+    "match": "archiveopenfailure|archivestoragereader|archivereadfile|jnencoded(?:readfile|filereader)|openfilecache|asyncreadmanagerthreaded",
     "match_gates": ["native", "stream", "lifetime", "redgreen"],
     "fallback": true
   }
