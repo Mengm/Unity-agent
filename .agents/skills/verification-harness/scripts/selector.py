@@ -1,9 +1,14 @@
 """Deterministic T3 change selector. Does not execute task data."""
-import subprocess
 import hashlib
 import json
-import re
+import os
 from pathlib import Path
+import re
+import subprocess
+import tempfile
+
+SKILL_DIR = Path(__file__).resolve().parents[1]
+CATALOG_PATH = SKILL_DIR / "features" / "catalog.json"
 
 
 def load(p):
@@ -11,7 +16,7 @@ def load(p):
 
 
 def fingerprint(value):
-    return hashlib.sha256(json.dumps(value,sort_keys=True,ensure_ascii=False,separators=(",",":")).encode()).hexdigest()
+    return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()).hexdigest()
 
 
 def require(cond, message):
@@ -19,33 +24,62 @@ def require(cond, message):
         raise ValueError(message)
 
 
-def patch_spec(path,repo,claims,manifest=None):
+def atomic_write(path, text, *, fsync=False, exclusive=False):
+    """Write text to path atomically. With exclusive=True, link once without overwriting."""
+    path = Path(path)
+    with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=path.parent, delete=False) as stream:
+        temp = Path(stream.name)
+        try:
+            stream.write(text)
+            if fsync:
+                stream.flush()
+                os.fsync(stream.fileno())
+        except BaseException:
+            stream.close()
+            temp.unlink(missing_ok=True)
+            raise
+    try:
+        if exclusive:
+            try:
+                os.link(temp, path)
+                return True
+            except FileExistsError:
+                return False
+        os.replace(temp, path)
+        return True
+    finally:
+        temp.unlink(missing_ok=True)
+
+
+def patch_spec(path, repo, claims, manifest=None):
     """Plan from a conventional exported Git patch. Never apply it."""
-    require(repo in ("engine","packages","project"),"provide --repo namespace")
-    raw=Path(path).read_bytes()
-    paths=set()
+    require(repo in ("engine", "packages", "project"), "provide --repo namespace")
+    raw = Path(path).read_bytes()
+    paths = set()
     for line in raw.decode("utf-8-sig").splitlines():
         if not line.startswith("diff --git "):
             continue
-        match=re.fullmatch(r"diff --git a/(\S+) b/(\S+)",line)
-        require(match is not None,"quoted or spaced paths need explicit JSON input")
+        match = re.fullmatch(r"diff --git a/(\S+) b/(\S+)", line)
+        require(match is not None, "quoted or spaced paths need explicit JSON input")
         paths.update(match.groups())
-    require(paths,"no Git headers, use JSON for P4")
-    spec={"mode":"plan","claims":claims,"patch":hashlib.sha256(raw).hexdigest()}
+    require(paths, "no Git headers, use JSON for P4")
+    spec = {"mode": "plan", "claims": claims, "patch": hashlib.sha256(raw).hexdigest()}
     if manifest:
-        data=load(manifest)
-        files=set(data["files"])
-        require(files,"empty frozen manifest")
-        if files!=paths:
-            spec["required"]=["classify"]
-            spec["scope_delta"]={"manifest_only":sorted(files-paths),"patch_only":sorted(paths-files)}
+        data = load(manifest)
+        files = set(data["files"])
+        require(files, "empty frozen manifest")
+        if files != paths:
+            spec["required"] = ["classify"]
+            spec["scope_delta"] = {"manifest_only": sorted(files - paths), "patch_only": sorted(paths - files)}
         paths.update(files)
-    spec["files"]=[repo+"/"+f for f in sorted(paths)]
+    spec["files"] = [repo + "/" + f for f in sorted(paths)]
     return spec
 
 
 # Each entry is an evidence requirement. Tool lists are implementation choices, not commands.
 GATES = {
+    "tai": ("tai_validate", "核对 TAI 实例、编译、目标关卡、加载状态及新增错误"),
+    "tai_camera": ("tai_camera_validate", "在同一 TAI 关卡逐书签核实位姿、工作集预热、截图及回调清理"),
     "identity": ("cli cli_host", "T3 CLI 核对项目、Editor 进程和实际程序"),
     "scope": ("scope verify review", "核对授权、任务差异、基线、实际启动产物和测试范围"),
     "classify": ("review", "有未识别变更，复核影响并补路由，不能自动放行"),
@@ -91,9 +125,26 @@ RULES = [
     (r"export.scene|\.prefab$|\.asset$|\.unity$|\.meta$|/silk|manifest\.json", "assets"),
     (r"\.lua$", "lua feature"),
 ]
-CLAIMS = {"fix":"redgreen","performance":"perf","memory":"memory","crash":"incident",
-          "graphics":"backend render","android-device":"device","winplayer":"player",
-          "delivery":"delivery","runtime":"feature","parallel":"parallel backend render"}
+CLAIMS = {
+    "tai": "tai",
+    "tai-camera": "tai tai_camera",
+    "fix": "redgreen",
+    "performance": "perf",
+    "memory": "memory",
+    "crash": "incident",
+    "graphics": "backend render",
+    "android-device": "device",
+    "winplayer": "player",
+    "delivery": "delivery",
+    "runtime": "feature",
+    "parallel": "parallel backend render",
+}
+
+# Match TAI components and C# prefixes without matching Detail, Terrain or Tail.
+TAI = re.compile(r"(?<![a-zA-Z0-9])[Tt][Aa][Ii](?![a-z])|(?<=[a-z0-9])(?:TAI|Tai)(?![a-z])")
+TAI_VIEW = re.compile(r"scene[_-]?view[_-]?camera|scene[_-]?camera[_-]?info|bookmark|视点|书签|多视角", re.I)
+
+
 def load_tools():
     catalog = Path(__file__).resolve().with_name("tools.json")
     roots = {"skills": catalog.parents[2], "workspace": Path.cwd()}
@@ -107,140 +158,193 @@ def load_tools():
 TOOLS = load_tools()
 
 
+def load_catalog():
+    return load(CATALOG_PATH) if CATALOG_PATH.is_file() else []
+
+
+def feature_map(spec, chosen):
+    """Suggest user journeys from features/catalog.json without turning hints into acceptance."""
+    if not CATALOG_PATH.is_file():
+        require("t3" not in spec and "tai" not in chosen, "install full verification-harness with features/")
+        return []
+    signals = [*spec["files"], *spec.get("symbols", [])]
+    features_dir = CATALOG_PATH.parent
+    result = []
+    for row in load_catalog():
+        keys = set(row.get("gates", ()))
+        pattern = row.get("match")
+        matched = bool(pattern) and any(re.search(pattern, signal, re.I) for signal in signals)
+        if matched:
+            keys.update(row.get("match_gates", ()))
+        active = keys.intersection(chosen)
+        if not active and matched and row.get("fallback"):
+            active = {"classify" if "classify" in chosen else "scope"}
+        if active:
+            result.append(dict(id=row["id"], gates=sorted(active),
+                               recipe=(features_dir / (row["id"] + ".md")).as_posix()))
+    return result
+
+
 def plan(spec):
-    chosen={}
-    def add(keys,reason):
+    chosen = {}
+
+    def add(keys, reason):
         for key in keys.split():
-            chosen.setdefault(key,[])
+            chosen.setdefault(key, [])
             if reason not in chosen[key]:
                 chosen[key].append(reason)
-    add("scope","每次核对")
+
+    add("scope", "每次核对")
     if spec.get("cli"):
-        add("identity","T3 Unity CLI")
-    paths=spec["files"]
-    require(isinstance(paths,list) and paths and all(isinstance(p,str) and p for p in paths),"need change paths")
+        add("identity", "T3 Unity CLI")
+    paths = spec["files"]
+    require(isinstance(paths, list) and paths and all(isinstance(p, str) and p for p in paths), "need change paths")
     for raw in paths:
-        p=raw.replace("\\","/").casefold()
-        repo,_,rel=p.partition("/")
-        if repo not in {"engine","packages","project"} or not rel or ".." in p.split("/"):
-            add("classify",raw)
+        p = raw.replace("\\", "/").casefold()
+        repo, _, rel = p.partition("/")
+        if repo not in {"engine", "packages", "project"} or not rel or ".." in p.split("/"):
+            add("classify", raw)
             continue
-        if p.endswith((".md",".rst")):
-            add("docs",raw)
+        if p.endswith((".md", ".rst")):
+            add("docs", raw)
             continue
-        known=False
-        if repo=="engine" and p.endswith((".cpp",".h",".hpp",".c",".inl",".mm",".cc")):
-            add("compile native",raw)
-            known=True
-        if repo=="packages":
-            add("package",raw)
-        if p.endswith((".cs",".asmdef",".asmref")):
-            add("managed editmode",raw)
-            if repo=="engine":
-                add("compile",raw)
-            if not re.search("/(editor|tests?)/",p):
-                add("playmode",raw)
-            known=True
-        for pattern,gates in RULES:
-            if re.search(pattern,p):
-                add(gates,raw)
-                if p.endswith((".lua",".shader",".hlsl",".cginc",".compute",".shadergraph",".asset",".prefab",".unity",".meta")):
-                    known=True
+        known = False
+        if repo == "engine" and p.endswith((".cpp", ".h", ".hpp", ".c", ".inl", ".mm", ".cc")):
+            add("compile native", raw)
+            known = True
+        if repo == "packages":
+            add("package", raw)
+        if p.endswith((".cs", ".asmdef", ".asmref")):
+            add("managed editmode", raw)
+            if repo == "engine":
+                add("compile", raw)
+            if not re.search("/(editor|tests?)/", p):
+                add("playmode", raw)
+            known = True
+        for pattern, gates in RULES:
+            if re.search(pattern, p):
+                add(gates, raw)
+                if p.endswith((".lua", ".shader", ".hlsl", ".cginc", ".compute", ".shadergraph", ".asset", ".prefab", ".unity", ".meta")):
+                    known = True
         if not known:
-            add("classify",raw)
-    for symbol in spec.get("symbols",[]):
-        for pattern,gates in RULES:
-            if re.search(pattern,symbol,re.I):
-                add(gates,"symbol="+symbol)
-    for cue in spec.get("claims",[]):
-        add(CLAIMS.get(cue,"classify"),"claim="+cue)
-    for gate in spec.get("required",[]):
-        add(gate if gate in GATES else "classify","explicit="+gate)
-    allowed=spec.get("mode","plan")
-    require(allowed in ("plan","review","verify","replay"),"unknown mode")
-    gates=[]
-    for key,why in chosen.items():
-        ids,criterion=GATES[key]
-        ids=ids.split()
-        require(all(t in TOOLS for t in ids),"unregistered tool")
-        gates.append(dict(id=key,tools=ids,why=why,criterion=criterion))
-    body=dict(mode=allowed,inputs=fingerprint(spec),gates=gates,schema=1,
-              scope_delta=spec.get("scope_delta",{}))
-    return dict(body,plan_id=fingerprint(body))
+            add("classify", raw)
+    for symbol in spec.get("symbols", []):
+        for pattern, gates in RULES:
+            if re.search(pattern, symbol, re.I):
+                add(gates, "symbol=" + symbol)
+    for cue in spec.get("claims", []):
+        add(CLAIMS.get(cue, "classify"), "claim=" + cue)
+    for gate in spec.get("required", []):
+        add(gate if gate in GATES else "classify", "explicit=" + gate)
+    allowed = spec.get("mode", "plan")
+    require(allowed in ("plan", "review", "verify", "replay"), "unknown mode")
+    if allowed != "replay":
+        signals = [p for p in paths if not p.casefold().endswith((".md", ".rst"))] + list(spec.get("symbols", []))
+        tai_hits = [s for s in signals if TAI.search(s)]
+        for s in tai_hits:
+            add("tai", s)
+            if re.search(r"camera|相机", s, re.I):
+                add("tai_camera", s)
+        if tai_hits or "tai" in chosen:
+            for s in signals:
+                if TAI_VIEW.search(s):
+                    add("tai_camera", s)
+        if "tai_camera" in chosen:
+            add("tai", "tai_camera prerequisite")
+    gates = []
+    if "t3" in spec:
+        from adapters.t3_features import OPTIONS, validate
+        validate(spec)
+        for key in spec["t3"]:
+            opt = OPTIONS[key]
+            gates.append(dict(id=key, tools=[opt["tool"]], why=["t3." + key], criterion=opt["criterion"]))
+    for key, why in chosen.items():
+        ids, criterion = GATES[key]
+        ids = ids.split()
+        require(all(t in TOOLS for t in ids), "unregistered tool")
+        gates.append(dict(id=key, tools=ids, why=why, criterion=criterion))
+    body = dict(mode=allowed, inputs=fingerprint(spec), gates=gates, schema=1,
+                scope_delta=spec.get("scope_delta", {}))
+    if allowed != "replay":
+        body["features"] = feature_map(spec, {gate["id"] for gate in gates})
+    return dict(body, plan_id=fingerprint(body))
 
 
-
-def git_spec(repo,root,base=None):
+def git_spec(repo, root, base=None):
     """Return tracked delta, both rename paths and nonignored untracked files."""
-    require(repo in ("engine","packages"),"use project paths for P4")
-    root=Path(root).resolve(strict=True)
+    require(repo in ("engine", "packages"), "use project paths for P4")
+    root = Path(root).resolve(strict=True)
+
     def git(*args):
-        p=subprocess.run(["git","-C",str(root),*args],capture_output=True,timeout=60)
-        require(p.returncode==0,"git failed: "+p.stderr.decode(errors="replace")[:500])
+        p = subprocess.run(["git", "-C", str(root), *args], capture_output=True, timeout=60)
+        require(p.returncode == 0, "git failed: " + p.stderr.decode(errors="replace")[:500])
         return p.stdout
-    require(not git("rev-parse","--show-prefix").strip(),"use repository root")
-    head=git("rev-parse","HEAD").decode().strip()
+
+    require(not git("rev-parse", "--show-prefix").strip(), "use repository root")
+    head = git("rev-parse", "HEAD").decode().strip()
     if base:
-        require(not base.startswith("-"),"invalid base")
-    start=git("merge-base",base,"HEAD").decode().strip() if base else head
-    paths=set()
-    for raw in (git("diff","--no-ext-diff","--no-textconv","--no-renames","--name-only","-z",start,"--"),
-                git("ls-files","--others","--exclude-standard","-z")):
+        require(not base.startswith("-"), "invalid base")
+    start = git("merge-base", base, "HEAD").decode().strip() if base else head
+    paths = set()
+    for raw in (git("diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--name-only", "-z", start, "--"),
+                git("ls-files", "--others", "--exclude-standard", "-z")):
         paths.update(x.decode("utf-8") for x in raw.split(b"\0") if x)
-    removed=git("diff","--no-ext-diff","--no-textconv","--no-renames","--diff-filter=D","--name-only","-z",start,"--")
-    deleted=[repo+"/"+x.decode("utf-8") for x in removed.split(b"\0") if x and not (root/x.decode("utf-8")).exists()]
-    return dict(files=[repo+"/"+x for x in sorted(paths)],deleted=deleted,head=head,base=start)
+    removed = git("diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--diff-filter=D", "--name-only", "-z", start, "--")
+    deleted = [repo + "/" + x.decode("utf-8") for x in removed.split(b"\0") if x and not (root / x.decode("utf-8")).exists()]
+    return dict(files=[repo + "/" + x for x in sorted(paths)], deleted=deleted, head=head, base=start)
 
 
-def p4_spec(root,change):
+def p4_spec(root, change):
     """Read one changelist from the existing client. Never sync or open files."""
-    root=Path(root).resolve(strict=True)
-    require(re.fullmatch(r"default|[1-9]\d*",str(change)),"use an explicit P4 changelist")
+    root = Path(root).resolve(strict=True)
+    require(re.fullmatch(r"default|[1-9]\d*", str(change)), "use an explicit P4 changelist")
+
     def query(*args):
-        p=subprocess.run(["p4","-d",str(root),"-ztag","-Mj",*args],capture_output=True,timeout=35)
-        rows=[json.loads(line) for line in p.stdout.splitlines() if line.strip()]
-        require(p.returncode==0 and rows and all("depotFile" in r for r in rows),
+        p = subprocess.run(["p4", "-d", str(root), "-ztag", "-Mj", *args], capture_output=True, timeout=35)
+        rows = [json.loads(line) for line in p.stdout.splitlines() if line.strip()]
+        require(p.returncode == 0 and rows and all("depotFile" in r for r in rows),
                 "cannot resolve P4 changelist or no files open")
         return rows
-    entries={}
-    opened=query("opened","-c",str(change))
-    for start in range(0,len(opened),32):
-        group=opened[start:start+32]
-        paths={r["depotFile"]:r["path"] for r in query("where",*[r["depotFile"] for r in group])}
+
+    entries = {}
+    opened = query("opened", "-c", str(change))
+    for start in range(0, len(opened), 32):
+        group = opened[start:start + 32]
+        paths = {r["depotFile"]: r["path"] for r in query("where", *[r["depotFile"] for r in group])}
         for item in group:
-            actual=Path(paths[item["depotFile"]]).resolve()
-            key="project/"+actual.relative_to(root).as_posix()
-            entries[key]=[item["action"],item.get("haveRev"),item.get("rev"),item["depotFile"]]
+            actual = Path(paths[item["depotFile"]]).resolve()
+            key = "project/" + actual.relative_to(root).as_posix()
+            entries[key] = [item["action"], item.get("haveRev"), item.get("rev"), item["depotFile"]]
     return entries
 
 
 def expand(config):
-    spec=dict(config)
-    paths=set(spec.get("files",[]))
-    spec["versions"]={}
+    spec = dict(config)
+    paths = set(spec.get("files", []))
+    spec["versions"] = {}
     if "p4" in spec:
-        p4=spec["p4"]
-        opened=p4_spec(p4.get("root","Project-T3"),p4["change"])
+        p4 = spec["p4"]
+        opened = p4_spec(p4.get("root", "Project-T3"), p4["change"])
         paths.update(opened)
-        spec["versions"]["p4"]=opened
-        spec["deleted"]=sorted(set(spec.get("deleted",[])) |
-                               {f for f,v in opened.items() if v[0] in ("delete","move/delete")})
-    for name,entry in spec.get("git",{}).items():
-        found=git_spec(name,entry["root"],entry.get("base"))
+        spec["versions"]["p4"] = opened
+        spec["deleted"] = sorted(set(spec.get("deleted", []))
+                                 | {f for f, v in opened.items() if v[0] in ("delete", "move/delete")})
+    for name, entry in spec.get("git", {}).items():
+        found = git_spec(name, entry["root"], entry.get("base"))
         paths.update(found.pop("files"))
-        spec["deleted"]=sorted(set(spec.get("deleted",[]))|set(found.pop("deleted")))
-        spec["versions"][name]=found
-    for name,entry in spec.get("patches",{}).items():
-        found=patch_spec(entry["file"],name,[],entry.get("manifest"))
+        spec["deleted"] = sorted(set(spec.get("deleted", [])) | set(found.pop("deleted")))
+        spec["versions"][name] = found
+    for name, entry in spec.get("patches", {}).items():
+        found = patch_spec(entry["file"], name, [], entry.get("manifest"))
         paths.update(found["files"])
-        spec["versions"][name+"-patch"]=found["patch"]
+        spec["versions"][name + "-patch"] = found["patch"]
         if found.get("scope_delta"):
-            spec.setdefault("scope_delta",{})[name]=found["scope_delta"]
-            spec["required"]=[*spec.get("required",[]),"classify"]
-    spec["files"]=sorted(paths)
+            spec.setdefault("scope_delta", {})[name] = found["scope_delta"]
+            spec["required"] = [*spec.get("required", []), "classify"]
+    spec["files"] = sorted(paths)
     return spec
 
 
-if __name__=="__main__":
+if __name__ == "__main__":
     import sys
-    print(json.dumps(plan(expand(load(sys.argv[1]))),ensure_ascii=False,indent=2))
+    print(json.dumps(plan(expand(load(sys.argv[1]))), ensure_ascii=False, indent=2))

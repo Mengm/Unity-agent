@@ -59,7 +59,7 @@ def capture(cfg,out):
     r=cfg["p0"]["route"]
     scene,q,total=r["scene"],r["quality"],r["total"]
     plan=load(r["scope"])
-    code,raw,err=invoke([sys.executable,"-B","-X","utf8",tool("report").parent/"scripts/plan_scope.py",
+    code,raw,err=invoke([sys.executable,"-B","-X","utf8",tool("qa_scope"),
                          "--scene",str(scene)],60,project())
     require(code==0 and json.loads(raw)==plan and plan["scene_ids"]==[scene] and
             plan["waypoint_count"]==total,"QA scope changed "+err[:120])
@@ -99,6 +99,7 @@ def capture(cfg,out):
         return {p:p.stat().st_mtime_ns for p in root.glob("*.png")
                 if re.match(rf"^(?:online_)?{scene}_\d+_",p.name)}
     before=frames()
+    before_mtime=root.stat().st_mtime_ns
     save(out/"baseline.json",{str(k):v for k,v in before.items()})
     save(out/"run_environment.json",dict(env,candidate=cfg["candidate"],pid=info["pid"],
          quality_level=q,internal_quality_level=internal,graphics_device_type=int(api[1]),test_time=datetime.now().astimezone().isoformat()))
@@ -110,6 +111,7 @@ def capture(cfg,out):
     require(start.count(marker)==1,"QA start changed")
     start=start.replace(marker, marker+f'\nbd.autoSceneWaypointRunner._vh="{token}"')
     entered=False
+    polls=0
     end=time.monotonic()+int(r.get("timeout",2400))
     try:
         reply=client(verify+f"bd.qaRenderSelectedSceneIds={{{scene}}}\n"+start+'\nprint("VH_STARTED")')
@@ -117,18 +119,24 @@ def capture(cfg,out):
         require("VH_STARTED" in reply,"QA runner startup failed: "+reply[-320:])
         while time.monotonic()<end:
             time.sleep(3)
-            t3_cli.handshake(cli)
+            if polls%10==0:
+                t3_cli.handshake(cli)
+            polls+=1
             status=client(own+verify+poll)
             with (out/"status.log").open("a",encoding="utf8") as log:
                 log.write(status+"\n")
             require("stopped=false" in status and "finished=" in status,"runner stopped or invalid response")
             if not entered and pending_scene(status):
-                require(frames()==before,"new screenshot before QA UI cleanup")
+                cur_mtime=root.stat().st_mtime_ns
+                if cur_mtime!=before_mtime:
+                    require(frames()==before,"new screenshot before QA UI cleanup")
+                    before_mtime=cur_mtime
                 continue
             entered=True
             if re.search(rf"WAYPOINT\s+[1-9]\d*\s+{total}\b",status):
                 require(re.search(rf"UI_CLEANUP\s+{scene}\s+[1-9]\d*\s+true",status),"QA UI not preserved")
             if "finished=true" in status:
+                t3_cli.handshake(cli)
                 require(re.search(r"SCENE\s+100\b",status) and re.search(r"SCENE_RESULT\s+true",status)
                         and re.search(rf"WAYPOINT\s+{total}\s+{total}\b",status)
                         and re.search(rf"UI_CLEANUP\s+{scene}\s+[1-9]\d*\s+true",status),"incomplete QA route")

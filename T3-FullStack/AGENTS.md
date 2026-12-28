@@ -20,6 +20,12 @@
 
 P4 受控文件先 `p4 edit`，新增和删除分别用 `p4 add`、`p4 delete`。仅在用户明确要求时 `p4 submit`，否则保留在待提交的 changelist。
 
+## 任务收尾
+
+涉及 TAI 改动、回归或复现时，按 `verification-harness` 的「TAI 验证」与 `features/tai*.md` 补齐 `claims` 并逐项留证（按 recipe 顺序先完成 `VH.tai` 再做 `VH.tai_camera`）。
+
+每次 T3 实际代码、资源或功能验证收尾时，按 `verification-harness` 的「自动积累验证经验」参考既有样例并由主控在最终 `audit` 提炼 `--lesson`（只读/未验/纯问答不创建任务或写入，不提交个人记录）。
+
 ## 本地联调与测试
 
 - **测试修改过的 UPM 包。** 启动 T3 前，必须更新 `Project-T3\client\Packages\manifest.json`。若清单受 Perforce 管控，先对该文件执行 `p4 edit`。在 `dependencies` 中，将每个本次修改的包指向 `F:\jnunity-packages` 下包含其 `package.json` 的实际目录，引用格式为 `file:F:/jnunity-packages/<实际包目录>`。同步依赖后核对 Unity 解析出的包路径，再验证改动。交付时列明临时改过的包引用，将本机盘符路径排除在 Perforce 提交之外。

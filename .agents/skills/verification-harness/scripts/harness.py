@@ -5,14 +5,14 @@ import os
 import re
 import subprocess
 import sys
-import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
 
+import learning
 from evaluator import evaluate, inspect_task
-from runner import execute, register, select
-from selector import load, require
+from runner import execute, register, select, status_with_plan
+from selector import atomic_write, load, require
 
 
 def parse():
@@ -25,6 +25,8 @@ def parse():
             p.add_argument("id")
         if name in ("plan", "start", "harness"):
             p.add_argument("spec", type=Path)
+        if name == "audit":
+            learning.options(p)
         if name == "run":
             p.add_argument("--only", action="append")
         if name in ("verify", "review", "fail", "pivot"):
@@ -39,29 +41,19 @@ def parse():
             p.add_argument("--author", required=True)
         if name == "fail":
             p.add_argument("--symptom", required=True)
-    for name in ("prepare-packages","restore-packages"):
-        p=commands.add_parser(name)
-        p.add_argument("spec",type=Path)
-        p.add_argument("backup",type=Path)
-    p=commands.add_parser("nunit-control")
-    p.add_argument("spec",type=Path)
-    p.add_argument("platform",choices=["editmode","playmode"])
-    p.add_argument("output",type=Path)
+    for name in ("prepare-packages", "restore-packages"):
+        p = commands.add_parser(name)
+        p.add_argument("spec", type=Path)
+        p.add_argument("backup", type=Path)
+    p = commands.add_parser("nunit-control")
+    p.add_argument("spec", type=Path)
+    p.add_argument("platform", choices=["editmode", "playmode"])
+    p.add_argument("output", type=Path)
     args = parser.parse_args()
     for key, value in vars(args).items():
         if isinstance(value, str):
             require(value.strip(), "empty " + key)
     return args
-
-
-def write_state(path, data):
-    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as f:
-        temp = Path(f.name)
-    try:
-        temp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-        os.replace(temp, path)
-    finally:
-        temp.unlink(missing_ok=True)
 
 
 def emit(data):
@@ -71,25 +63,26 @@ def emit(data):
 def main():
     args = parse()
     cmd = args.action
-    if cmd=="nunit-control":
+    if cmd == "nunit-control":
         from adapters.p0 import batch
-        cfg=load(args.spec)
-        n=cfg["nunit"][args.platform]
-        require(cfg["mode"]=="verify" and cfg["candidate"] and cfg["environment"] and n["run"] is True
-                and n["expected"] and n["red"]["failures"],"explicit red control required")
-        out=args.output.resolve()
+        cfg = load(args.spec)
+        n = cfg["nunit"][args.platform]
+        require(cfg["mode"] == "verify" and cfg["candidate"] and cfg["environment"] and n["run"] is True
+                and n["expected"] and n["red"]["failures"], "explicit red control required")
+        out = args.output.resolve()
         out.mkdir(parents=True)
-        batch(cfg,args.platform,out,control=True)
-        emit(load(out/"receipt.json"))
+        batch(cfg, args.platform, out, control=True)
+        emit(load(out / "receipt.json"))
         return 0
-    if cmd in ("prepare-packages","restore-packages"):
+    if cmd in ("prepare-packages", "restore-packages"):
         from adapters.p0 import manifest
-        emit(manifest(load(args.spec),args.backup.resolve(),cmd=="restore-packages"))
+        emit(manifest(load(args.spec), args.backup.resolve(), cmd == "restore-packages"))
         return 0
     if cmd == "plan":
         spec = load(args.spec)
         spec.setdefault("mode", "verify")
-        emit(select(spec)[1])
+        plan = select(spec)[1]
+        emit(dict(plan, experience=learning.suggest(plan)))
         return 0
     home = Path(os.getenv("CODEX_HOME") or Path.home() / ".codex")
     root = (args.root or home / "verification-harness" / "runs").resolve()
@@ -114,22 +107,32 @@ def main():
             task = load(state)
             require(task["id"] == ident and Path(task["workspace"]) == Path.cwd().resolve(),
                     "session ID or workspace mismatch")
+        vh = None
+        plan_data = None
         if cmd in ("start", "harness"):
             detail = register(task, args.spec, folder)
         elif cmd == "run":
-            detail = execute(task, folder, args.only)
+            run_state = {}
+            detail = execute(task, folder, args.only, state_out=run_state)
+            vh = run_state.get("status")
+            plan_data = run_state.get("plan")
         elif cmd in ("verify", "review", "fail", "pivot"):
-            detail = args.key + " " + evaluate(task, args)
+            if cmd in ("verify", "review") and args.key.startswith("VH."):
+                vh, plan_data = status_with_plan(task)
+            detail = args.key + " " + evaluate(task, args, vh=vh)
         if cmd not in ("show", "audit"):
             task["events"].append(dict(time=datetime.now(timezone.utc).isoformat(),
                                        kind=cmd, thread=os.getenv("CODEX_THREAD_ID", ""), detail=detail))
-            write_state(state, task)
-        audit = inspect_task(task)
+            atomic_write(state, json.dumps(task, ensure_ascii=False, indent=2))
+        if vh is None:
+            vh, plan_data = status_with_plan(task)
+        audit = inspect_task(task, vh=vh)
         result = dict(id=ident, folder=str(folder), audit=audit)
         if cmd == "show":
             result["task"] = task
         elif cmd != "audit":
             result["harness"] = task["harness"]
+        learning.report(cmd, task, audit, args, result, plan_data=plan_data)
         emit(result)
         if cmd == "audit":
             return int(not audit["ready"])

@@ -1,15 +1,24 @@
 """Local handoff records for Auto Goal. No native Goal state is modified."""
 import argparse
-import hashlib
 import json
 import os
 from pathlib import Path
 import re
 import subprocess
 import sys
-import tempfile
 from datetime import datetime, timezone
 from uuid import uuid4
+
+from verification import (
+    atomic_write,
+    evaluate,
+    execute,
+    inspect_task,
+    learning,
+    register,
+    status,
+    status_with_plan,
+)
 
 
 def now():
@@ -25,64 +34,6 @@ def emit(value):
     print(json.dumps(value, ensure_ascii=False, indent=2))
 
 
-def fingerprint(path):
-    require(path.is_file(), f"Not a file: {path}")
-    h = hashlib.sha256()
-    with path.open("rb") as f:
-        for chunk in iter(lambda: f.read(1024 * 1024), b""):
-            h.update(chunk)
-    return h.hexdigest()
-
-
-def snapshot(files):
-    return {str(p): fingerprint(p) for p in (Path(f).absolute() for f in files)}
-
-
-def changed(item):
-    paths = []
-    for file, digest in item.get("files", {}).items():
-        try:
-            if fingerprint(Path(file)) == digest:
-                continue
-        except (OSError, ValueError):
-            pass
-        paths.append(file)
-    return paths
-
-
-def inspect_task(task):
-    if "harness" in task:
-        from verification import inspect_task as inspect_verification
-        return inspect_verification(task)
-    results = {}
-    for key, item in task["checks"].items():
-        stale = changed(item)
-        results[key] = {"state": "stale" if stale else item["state"], "changed": stale}
-    pending = [key for key, item in results.items() if item["state"] != "passed"]
-    return {"checks": results, "pending": pending, "blocks": task["blocks"],
-            "open_assignments": task.get("assignments", {}),
-            "wait_for": task.get("wait_for"), "harness": {},
-            "ready": bool(results) and not pending and not task["blocks"] and not task.get("assignments")
-                     and not task.get("wait_for")}
-
-
-def atomic_write(path, data):
-    with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=path.parent, delete=False) as f:
-        temp = Path(f.name)
-        try:
-            f.write(data)
-            f.flush()
-            os.fsync(f.fileno())
-        except BaseException:
-            f.close()
-            temp.unlink(missing_ok=True)
-            raise
-    try:
-        os.replace(temp, path)
-    finally:
-        temp.unlink(missing_ok=True)
-
-
 def render(folder, task, audit):
     docs = {
         "goal": [task["objective"], f"工作区 {task['workspace']}", f"约束 {task['scope']}"],
@@ -94,9 +45,9 @@ def render(folder, task, audit):
         "blockers": [f"- 未解除 {k} · {v}" for k, v in task["blocks"].items()]
     }
     if task.get("wait_for"):
-        docs["blockers"].append(f"- 等待 {task['wait_for']} · {task.get('next','')}")
+        docs["blockers"].append(f"- 等待 {task['wait_for']} · {task.get('next', '')}")
     if audit.get("harness"):
-        docs["verification"].append(json.dumps(audit["harness"],ensure_ascii=False))
+        docs["verification"].append(json.dumps(audit["harness"], ensure_ascii=False))
     for key, item in task["checks"].items():
         result = audit["checks"][key]
         docs["goal"].append(f"- {key} · {item['criterion']} · 独立复核 {item['independent']}")
@@ -111,10 +62,17 @@ def render(folder, task, audit):
                    "review": "verification"}.get(kind, "progress")
         docs[section].append(f"- {event['time']} · {kind} · {event['detail']}")
     for name, lines in docs.items():
-        atomic_write(folder / (name + ".md"), "\n\n".join([f"# {name} · {task['id']}"] + lines) + "\n")
+        target = folder / (name + ".md")
+        content = "\n\n".join([f"# {name} · {task['id']}"] + lines) + "\n"
+        try:
+            if target.is_file() and target.read_text(encoding="utf-8") == content:
+                continue
+        except OSError:
+            pass
+        atomic_write(target, content, fsync=True)
 
 
-def apply(task, a, folder):
+def apply(task, a, folder, *, state_out=None):
     cmd = a.action
     checks = task["checks"]
     key = getattr(a, "key", "")
@@ -143,12 +101,11 @@ def apply(task, a, folder):
         detail = f"{owner} -> {thread} · {a.note}"
     elif owner != thread and not delegated:
         raise ValueError("Different owner. Check original thread and use takeover before modifying")
-    elif cmd in ("harness","run"):
-        from verification import execute, register
-        if cmd=="harness":
-            detail=register(task,a.spec,folder)
+    elif cmd in ("harness", "run"):
+        if cmd == "harness":
+            detail = register(task, a.spec, folder)
         else:
-            detail=execute(task,folder,a.only)
+            detail = execute(task, folder, a.only, state_out=state_out)
     elif cmd == "progress":
         task["wait_for"] = None
         task["next"] = ""
@@ -169,7 +126,6 @@ def apply(task, a, folder):
                     "Need a separate tester thread")
             require(not tester and not task.get("wait_for"), "Testing already assigned or paused")
             require(task.get("harness", {}).get("mode") == "verify", "Register a live plan first")
-            from verification import status
             hold = status(task)["hold"]
             require(not hold, hold)
             task["tester"] = dict(job=key, thread=a.tester)
@@ -193,42 +149,14 @@ def apply(task, a, folder):
     elif cmd == "unblock":
         require(key in task["blocks"], "Unknown block")
         del task["blocks"][key]
-    elif cmd in ("verify", "review", "pivot", "fail") and checks.get(key, {}).get("vh"):
-        from verification import evaluate
-        detail = evaluate(task, a)
     elif cmd in ("verify", "review", "pivot", "fail"):
-        require(key in checks, "Unknown check")
-        item = checks[key]
-        if cmd == "fail":
-            require(item["state"] != "replan", "Record a pivot before retrying")
-            repeat = item.get("symptom") == a.symptom
-            item.update(state="replan" if repeat else "failed", symptom=a.symptom)
-            item.pop("files", None)
-            detail = f"{a.symptom} · {a.note} · {item['state']}"
-        elif cmd == "pivot":
-            require(item["state"] in ("replan", "failed"), "No failed attempt to reconsider")
-            item["state"] = "pending"
-        elif cmd == "verify":
-            require(not item.get("automatic"), "Machine check requires task.py run, not manual verify")
-            require(item["state"] != "replan", "Record a pivot before retrying")
-            files = snapshot(a.file)
-            item.update(state="review", files=files, author=a.author)
-            detail = f"{a.author} · {a.note}"
-        else:
-            require(item["state"] == "review", "Verify before review")
-            if not a.reject:
-                require(not changed(item), "Evidence changed. Verify again")
-                independent = a.reviewer.strip().casefold() not in ("self", item["author"].strip().casefold())
-                require(independent or not item["independent"], "Independent reviewer required")
-                extra = snapshot(a.file)
-                for name, digest in extra.items():
-                    require(item["files"].get(name, digest) == digest, "Evidence changed. Verify again")
-                item["files"].update(extra)
-                item["state"] = "passed"
-                item.pop("symptom", None)
-            else:
-                item["state"] = "rejected"
-            detail = f"{a.reviewer} · {item['state']} · {a.note}"
+        vh = None
+        if cmd in ("verify", "review") and key.startswith("VH.") and "harness" in task:
+            vh, plan_data = status_with_plan(task)
+            if state_out is not None:
+                state_out["status"] = vh
+                state_out["plan"] = plan_data
+        detail = evaluate(task, a, vh=vh)
     task["updated"] = now()
     task["events"].append({"time": task["updated"], "kind": cmd,
                            "thread": os.getenv("CODEX_THREAD_ID", ""),
@@ -243,18 +171,20 @@ def parse():
     new = sub.add_parser("new")
     new.add_argument("objective")
     new.add_argument("--scope", required=True)
-    new.add_argument("--verification",type=Path,help="attach a T3 verification spec on creation")
+    new.add_argument("--verification", type=Path, help="attach a T3 verification spec on creation")
     sub.add_parser("list").add_argument("query", nargs="?", default="")
-    setup=sub.add_parser("harness",help="register a T3 verification plan")
+    setup = sub.add_parser("harness", help="register a T3 verification plan")
     setup.add_argument("id")
-    setup.add_argument("spec",type=Path)
-    run=sub.add_parser("run",help="execute selected T3 adapters")
+    setup.add_argument("spec", type=Path)
+    run = sub.add_parser("run", help="execute selected T3 adapters")
     run.add_argument("id")
-    run.add_argument("--only",action="append",help="gate name without VH. (repeatable)")
+    run.add_argument("--only", action="append", help="gate name without VH. (repeatable)")
     for action in ("show", "audit", "takeover", "assign", "collect", "progress", "decision", "block", "unblock",
                    "check", "fail", "pivot", "verify", "review", "wait", "unwait"):
         p = sub.add_parser(action)
         p.add_argument("id")
+        if action == "audit":
+            learning.options(p)
         if action in ("show", "audit"):
             continue
         if action == "wait":
@@ -295,8 +225,8 @@ def main():
         for record in root.glob("*/state.json"):
             try:
                 data = json.loads(record.read_text(encoding="utf-8"))
-                if (workspace == Path(data["workspace"]) and
-                        a.query.casefold() in (data["id"] + " " + data["objective"]).casefold()):
+                if (workspace == Path(data["workspace"])
+                        and a.query.casefold() in (data["id"] + " " + data["objective"]).casefold()):
                     row = {k: data[k] for k in ("id", "objective", "updated", "thread")}
                     row["owner"] = data.get("owner", data["thread"])
                     matches.append(row)
@@ -320,39 +250,44 @@ def main():
         else:
             import fcntl
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        run_state = {}
         if cmd == "new":
             task = dict(id=task_id, workspace=str(workspace), objective=a.objective,
                         scope=a.scope, thread=os.getenv("CODEX_THREAD_ID", ""),
                         owner=os.getenv("CODEX_THREAD_ID", ""), assignments={},
                         checks={}, events=[], blocks={}, wait_for=None, next="", updated=now())
             if a.verification:
-                from verification import register
-                detail=register(task,a.verification,folder)
-                task["events"].append(dict(time=now(),kind="harness",thread=task["thread"],detail=detail))
+                detail = register(task, a.verification, folder)
+                task["events"].append(dict(time=now(), kind="harness", thread=task["thread"], detail=detail))
         else:
             task = json.loads(state.read_text(encoding="utf-8"))
             require(task["id"] == task_id and Path(task["workspace"]) == workspace,
                     f"Task belongs to {task['workspace']}. Check the task ID and working directory")
             if cmd not in ("show", "audit"):
-                apply(task, a, folder)
+                apply(task, a, folder, state_out=run_state)
         if cmd not in ("show", "audit"):
-            atomic_write(state, json.dumps(task, ensure_ascii=False, indent=2) + "\n")
-        audit = inspect_task(task)
+            atomic_write(state, json.dumps(task, ensure_ascii=False, indent=2) + "\n", fsync=True)
+        vh = run_state.get("status")
+        plan_data = run_state.get("plan")
+        if vh is None and "harness" in task:
+            vh, plan_data = status_with_plan(task)
+        audit = inspect_task(task, vh=vh)
         render(folder, task, audit)
         out = {"id": task_id, "folder": str(folder), "audit": audit}
-        if cmd in ("harness","run") or (cmd=="new" and a.verification):
-            out["harness"]=task["harness"]
+        if cmd in ("harness", "run") or (cmd == "new" and a.verification):
+            out["harness"] = task["harness"]
         if cmd == "show":
             out["task"] = task
         if a.brief:
-            vh = task.get("harness", {})
+            vh_state = task.get("harness", {})
             out = dict(id=task_id, folder=str(folder), ready=audit["ready"],
                        pending=audit["pending"], blocked=list(audit["blocks"]),
                        wait=audit["wait_for"], open=list(audit["open_assignments"]),
                        tester=task.get("tester"), hold=audit["harness"].get("hold"),
-                       attempt=vh.get("last", {}).get("attempt"))
+                       attempt=vh_state.get("last", {}).get("attempt"))
+        learning.report(cmd, task, audit, a, out, plan_data=plan_data)
         emit(out)
-        if cmd=="run" and not task["harness"]["last"]["ok"]:
+        if cmd == "run" and not task["harness"]["last"]["ok"]:
             return 1
         return 1 if cmd == "audit" and not audit["ready"] else 0
 

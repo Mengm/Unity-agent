@@ -17,6 +17,47 @@ LEGACY = re.compile(r"""(?:~|[$%][\w:{}]+%?)[\\/]\.(?:claude|codex)[\\/]skills[\
 PARENT_LINK = re.compile(r"\]\((\.\./[^)#\s]+)(?:#[^)]*)?\)")
 
 
+def check_readme_index(root):
+    readme = root / "README.md"
+    if not readme.is_file():
+        return []
+    problems = []
+    text = readme.read_text(encoding="utf-8-sig")
+    installed = {p.parent.name for p in root.glob("*/SKILL.md")}
+    listed = set(re.findall(r"\]\(([\w.-]+)/SKILL\.md\)", text))
+    if listed != installed:
+        missing = sorted(installed - listed)
+        extra = sorted(listed - installed)
+        if missing:
+            problems.append(f"README.md missing skills: {', '.join(missing)}")
+        if extra:
+            problems.append(f"README.md lists absent skills: {', '.join(extra)}")
+    summary = re.findall(r"^\| \[[^\]]+\]\(#([\w-]+)\) \| (\d+) \|$", text, re.M)
+    headline = re.search(r"共 \*\*(\d+) 个 skill，(\d+) 类用途\*\*", text)
+    if headline:
+        declared_total, declared_cats = int(headline.group(1)), int(headline.group(2))
+        if declared_total != len(installed):
+            problems.append(f"README.md headline skill count {declared_total} != actual {len(installed)}")
+        if summary and declared_cats != len(summary):
+            problems.append(f"README.md headline category count {declared_cats} != table rows {len(summary)}")
+    if summary:
+        sections = {}
+        for part in re.split(r"\n(?=<a id=\")", text):
+            m = re.match(r'<a id="([\w-]+)"></a>', part)
+            if m:
+                sections[m.group(1)] = re.findall(r"^\| \[([\w.-]+)\]\(\1/SKILL\.md\) \|", part, re.M)
+        table_sum = 0
+        for cat, count_str in summary:
+            declared = int(count_str)
+            table_sum += declared
+            actual = len(sections.get(cat, []))
+            if declared != actual:
+                problems.append(f"README.md category #{cat} count {declared} != actual {actual}")
+        if table_sum != len(installed):
+            problems.append(f"README.md category sum {table_sum} != actual {len(installed)}")
+    return problems
+
+
 def check(root=SKILLS):
     problems = []
     if not any(root.glob("*/SKILL.md")):
@@ -40,6 +81,7 @@ def check(root=SKILLS):
                     for target in PARENT_LINK.findall(line):
                         if not (path.parent / target).exists():
                             problems.append(f"{location} broken parent link: {target}")
+    problems.extend(check_readme_index(root))
     return problems
 
 

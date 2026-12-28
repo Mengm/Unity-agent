@@ -1,4 +1,24 @@
 {
+  "tai_validate": {
+    "name": "TAI 基础验证",
+    "entry": "skills/tai-validate/SKILL.md",
+    "capability": "通过 Unity MCP 核验普通和复合关卡、编译与加载状态"
+  },
+  "tai_camera_validate": {
+    "name": "TAI 相机巡检",
+    "entry": "skills/tai-camera-validate/SKILL.md",
+    "capability": "通过 Unity MCP 驱动 Scene View，逐书签核对位姿、预热和截图"
+  },
+  "qa_scope": {
+    "name": "QA 路点规划",
+    "entry": "workspace/Project-T3/tools/qa_tools/qa_render_test/scripts/plan_scope.py",
+    "capability": "按场景和板块核对路线和路点总数"
+  },
+  "silk_parser": {
+    "name": "Silk 导出查询",
+    "entry": "skills/silk-streaming-inspect/parser.py",
+    "capability": "列出动态图层，按名称和 ID 查询资源头"
+  },
   "scope": {
     "name": "候选与范围",
     "entry": "skills/unity-engine-test/scripts/verify_candidate.py",
@@ -18,11 +38,6 @@
     "name": "本地联调",
     "entry": "skills/verify/scripts/t3-env.ps1",
     "capability": "包引用辅助，不能代替工作区指定的启动脚本"
-  },
-  "utr": {
-    "name": "Unity UTR",
-    "entry": "workspace/jnunity/utr.pl",
-    "capability": "引擎测试套件编排"
   },
   "native": {
     "name": "原生测试",
@@ -84,20 +99,10 @@
     "entry": "workspace/Project-T3/client/PackageRepo/com.jngame.package-check/CLITools/PreCommitCheck.cs",
     "capability": "检查目标矩阵和资源范围，避免误作单一编译"
   },
-  "redbull": {
-    "name": "包体 C# 桥接",
-    "entry": "workspace/Project-T3/client/Packages/com.jngame.redbull-extensions/Editor/Console/RedBullCSharpCLI.cs",
-    "capability": "由 Editor 连接目标包体，单独核对设备身份"
-  },
   "cli": {
     "name": "Unity CLI",
     "entry": "workspace/Project-T3/tools/client_tools/unity-cli/unity_cli.py",
     "capability": "项目 Unity CLI，核对服务、工程和进程"
-  },
-  "cli2": {
-    "name": "包内 UnityCLI",
-    "entry": "workspace/Project-T3/client/PackageRepo/com.jngame.utils/Editor/UnityCLI/.shell/unitycli.py",
-    "capability": "包级 CLI，检查当前工程支持的命令"
   },
   "runtime": {
     "name": "C# 运行时",
@@ -114,11 +119,6 @@
     "entry": "workspace/Project-T3/.claude/skills/gm/SKILL.md",
     "capability": "受控测试环境驱动场景或状态"
   },
-  "safe": {
-    "name": "Safe Mode",
-    "entry": "workspace/Project-T3/.claude/skills/unity-safe-mode-recovery/SKILL.md",
-    "capability": "同步和编译错误预检，避免破坏性修复"
-  },
   "qa": {
     "name": "渲染回归",
     "entry": "workspace/Project-T3/.claude/skills/qa-render-test/SKILL.md",
@@ -133,11 +133,6 @@
     "name": "崩溃监控",
     "entry": "workspace/Project-T3/.claude/skills/qa-crash-watch/SKILL.md",
     "capability": "挂起、崩溃、设备丢失现场"
-  },
-  "pipe": {
-    "name": "功能测试总控",
-    "entry": "workspace/Project-T3/.claude/skills/qa-run-pipeline/SKILL.md",
-    "capability": "新功能按需求生成并执行测试"
   },
   "feature": {
     "name": "功能验收",
@@ -154,16 +149,6 @@
     "entry": "workspace/Project-T3/.claude/skills/local-lua-ci-test/SKILL.md",
     "capability": "提交前 Lua CI 检查"
   },
-  "mate": {
-    "name": "TestMate",
-    "entry": "workspace/Project-T3/.claude/skills/testmate-tester/SKILL.md",
-    "capability": "脚本逐例运行和调试"
-  },
-  "game": {
-    "name": "副本回归",
-    "entry": "workspace/Project-T3/.claude/skills/auto-test/SKILL.md",
-    "capability": "寻路、战斗及 BOSS 脚本测试"
-  },
   "shader": {
     "name": "Shader 变体",
     "entry": "skills/shader-variant-analyzer/SKILL.md",
@@ -179,11 +164,6 @@
     "entry": "skills/rdc-cli/SKILL.md",
     "capability": "按异常帧还原事件和资源绑定，另有 rdc.exe"
   },
-  "dxgi": {
-    "name": "闪烁取证",
-    "entry": "skills/dxgi-flicker-capture/SKILL.md",
-    "capability": "Windows 连续画面和时间证据"
-  },
   "gpu": {
     "name": "蒙皮门禁",
     "entry": "workspace/jnunity/Tools/Scripts/RunGPUSkinningPhase1Gate.ps1",
@@ -193,16 +173,6 @@
     "name": "V37 日志",
     "entry": "workspace/v37-tests/qa_log_counts.py",
     "capability": "历史异常指纹，路径写死，先适配"
-  },
-  "vpixel": {
-    "name": "V37 图像",
-    "entry": "workspace/v37-tests/qa_metrics.py",
-    "capability": "历史紫屏与低方差检测，路径写死，先适配"
-  },
-  "vq": {
-    "name": "V37 路点",
-    "entry": "workspace/v37-tests/qa_collect.py",
-    "capability": "历史路点采集，先适配"
   },
   "bc7": {
     "name": "BC7 绑定",
@@ -259,25 +229,10 @@
     "entry": "workspace/Project-T3/.claude/skills/qa-unityperf-locator/SKILL.md",
     "capability": "将运行状态与采样帧对应"
   },
-  "server": {
-    "name": "服务端性能",
-    "entry": "workspace/Project-T3/.claude/skills/t3-jnperf-flamegraph/SKILL.md",
-    "capability": "私服 jnperf 混合火焰图"
-  },
-  "upr": {
-    "name": "UPR",
-    "entry": "skills/diagnose-upr-performance/SKILL.md",
-    "capability": "已有线上报告分析，需可读数据"
-  },
   "cdb": {
     "name": "Windows 断点",
     "entry": "workspace/jnunity/.agents/skills/unity-runtime-debugger/SKILL.md",
     "capability": "引擎断点、线程栈和时序"
-  },
-  "csdebug": {
-    "name": "C# 断点",
-    "entry": "skills/unity-csharp-debug/SKILL.md",
-    "capability": "VS Code Unity 调试器联动"
   },
   "android": {
     "name": "Android 调试",
@@ -293,16 +248,6 @@
     "name": "崩溃分析",
     "entry": "skills/local-crash-analysis/SKILL.md",
     "capability": "本地 dump 与事故版本"
-  },
-  "hang": {
-    "name": "进程卡死",
-    "entry": "skills/unity-hang-analysis/SKILL.md",
-    "capability": "等待链和线程归属"
-  },
-  "gpuHang": {
-    "name": "GPU Hang",
-    "entry": "skills/unity-gpu-hang-diagnosis/SKILL.md",
-    "capability": "D3D12 设备丢失和资源生命周期"
   },
   "gpm": {
     "name": "GPM",
@@ -323,11 +268,6 @@
     "name": "代码评审",
     "entry": "skills/unity-code-review/SKILL.md",
     "capability": "风险和调用链复核"
-  },
-  "goal": {
-    "name": "目标审计",
-    "entry": "skills/auto-goal/scripts/task.py",
-    "capability": "检查、证据、复核、等待与恢复"
   },
   "batch": {
     "name": "批量对账",

@@ -122,7 +122,7 @@ def dependencies(cfg):
             yield from route_inputs(Path(opts["route"]["baseline"]))
         yield Path(__file__).with_name("route.py")
         if cfg["mode"]=="verify":
-            yield tool("report").parent/"scripts/plan_scope.py"
+            yield tool("qa_scope")
             yield tool("gmcli")
             yield tool("qa")
             yield tool("qa").parent/"references/runtime-capture-gates.md"
@@ -234,6 +234,8 @@ def batch(cfg,key,out,control=False):
             "run-test.ps1 does not quote whitespace in arguments")
     require(not n["filter"].startswith("-"),"bad test filter")
     expected_exit=2 if control else 0
+    exe_st=exe.stat()
+    exe_sig=(exe_st.st_size,exe_st.st_mtime_ns)
     sha=digest(exe)
     require(re.fullmatch(r"[\w.\[\],:+;()=/\\-]+",n["filter"]),"unsupported batch filter")
     require(not re.search(r'[&|<>"%^^!]',str(xml)),"unsupported batch output path")
@@ -245,7 +247,9 @@ def batch(cfg,key,out,control=False):
             "-ProjectRoot",project(),"-Engine",local,"-Log",log,"-Results",xml],expected_exit=expected_exit)
     require(re.findall(r"Test run completed\. Exiting with code (\d+)",log.read_text(encoding="utf8",errors="replace"))==[str(expected_exit)],
             "missing Unity completion")
-    require(re.search(rf"(?m)^Exit:\s*{expected_exit}\s*$",text) and log.stat().st_size and digest(exe)==sha,
+    after_st=exe.stat()
+    same_exe=(exe_sig[0]>1024*1024 and (after_st.st_size,after_st.st_mtime_ns)==exe_sig) or digest(exe)==sha
+    require(re.search(rf"(?m)^Exit:\s*{expected_exit}\s*$",text) and log.stat().st_size and same_exe,
             "incomplete batch execution")
     receipt=out/"receipt.json"
     if control:
@@ -269,15 +273,19 @@ def xml_cases(path):
     return root,dict(zip(names,cases))
 
 
-def archive(n,key,code):
+def _archive_parsed(n,key,code):
     xml,log=Path(n["xml"]),Path(n["log"])
-    root,_=xml_cases(xml)
+    root,cases=xml_cases(xml)
     require({p.get("value","").lower() for p in root.iter("property") if p.get("name")=="platform"}=={key},
             "wrong platform in archive")
     text=log.read_text(encoding="utf8",errors="replace")
     require(re.findall(r"Test run completed\. Exiting with code (\d+)",text)==[str(code)]
             and xml.name in text,"missing matching archived Unity exit")
-    return [xml,log]
+    return root,cases,[xml,log]
+
+
+def archive(n,key,code):
+    return _archive_parsed(n,key,code)[2]
 
 
 def negative(root,cases,signals):
@@ -309,7 +317,8 @@ def pair(cfg,out):
         green=out.parent/key/"results.xml" if n.get("run") else Path(n["xml"])
         if cfg["mode"]=="replay":
             require(red.get("archive"),"red archive required")
-            files.extend(archive(red,key,2))
+            r,cases,archived=_archive_parsed(red,key,2)
+            files.extend(archived)
         else:
             receipt=load(red["receipt"])
             require(receipt["environment"]==cfg["environment"] and receipt["platform"].lower()==key
@@ -317,7 +326,7 @@ def pair(cfg,out):
                     and receipt["xml_sha256"]==digest(red["xml"]) and receipt["exit_code"]==2,
                     "red receipt mismatch")
             files.append(Path(red["receipt"]))
-        r,cases=xml_cases(red["xml"])
+            r,cases=xml_cases(red["xml"])
         _,passed=xml_cases(green)
         require(record["status"]=="REPLAY_OK" and cases.keys()<=passed.keys()
                 and all(passed[k].get("result")=="Passed" for k in cases),"unpaired NUnit failures")

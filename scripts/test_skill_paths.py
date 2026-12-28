@@ -50,6 +50,21 @@ class PathTests(unittest.TestCase):
                          "~/.claude/skills/example/scripts/run.py", encoding="utf-8")
         self.assertEqual(len(check(self.root)), 5)
 
+    def test_readme_index_counts(self):
+        skill = self.root / "example"
+        skill.mkdir()
+        (skill / "SKILL.md").write_text("# example\n", encoding="utf-8")
+        readme = self.root / "README.md"
+        readme.write_text(
+            "本检出共 **1 个 skill，1 类用途**。\n"
+            "| 类型 | 数量 |\n|---|---:|\n| [示例](#cat) | 1 |\n\n"
+            '<a id="cat"></a>\n\n## 示例\n\n| Skill | 用途 |\n|---|---|\n| [example](example/SKILL.md) | ok |\n',
+            encoding="utf-8",
+        )
+        self.assertEqual(check(self.root), [])
+        readme.write_text(readme.read_text(encoding="utf-8").replace("共 **1 个", "共 **2 个"), encoding="utf-8")
+        self.assertTrue(any("headline skill count" in err for err in check(self.root)))
+
     def test_scene(self):
         parser = self.copy("silk-streaming-inspect/parser.py")
         project = self.work / "T3 workspace" / "client"

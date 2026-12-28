@@ -199,7 +199,7 @@ class Junctions(unittest.TestCase):
             if dst.name.endswith(".md"):
                 dst.parent.mkdir(parents=True, exist_ok=True)
                 dst.write_text("stale", encoding="utf-8")
-        for name in ("auto-goal", "jnpm-close-fix", "t3-batch-audit", "t3-proof-replay", "verification-harness"):
+        for name in links.CODEX_SKILLS:
             targets.append((self.home / ".codex/skills" / name, links.SKILLS / name))
         self.addCleanup(self.detach_links, targets)
 

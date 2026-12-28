@@ -1,13 +1,13 @@
 """Run just the standalone skill, without a sibling auto-goal installation."""
 import hashlib
 import json
-import os
 from pathlib import Path
-import shutil
-import subprocess
 import sys
 import tempfile
 import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import helpers
 
 
 class Standalone(unittest.TestCase):
@@ -17,15 +17,10 @@ class Standalone(unittest.TestCase):
         self.home = Path(temp.name)
         self.work = self.home / "工作目录"
         self.work.mkdir()
-        folder = self.home / "skills/verification-harness/scripts"
-        shutil.copytree(Path(__file__).resolve().parents[1] / "scripts", folder)
-        reader = Path(__file__).resolve().parents[2] / "t3-proof-replay/scripts"
-        shutil.copytree(reader, self.home / "skills/t3-proof-replay/scripts")
-        self.script = folder / "harness.py"
-        tools = folder / "tools.json"
-        catalog = json.loads(tools.read_text(encoding="utf8"))
-        catalog.pop("goal", None)
-        tools.write_text(json.dumps(catalog), encoding="utf8")
+        skills = self.home / "skills"
+        vh_dir = helpers.copy_skill_tree(skills, "verification-harness", include=("scripts",))
+        helpers.copy_skill_tree(skills, "t3-proof-replay", include=("scripts",))
+        self.script = vh_dir / "scripts/harness.py"
         self.source = self.work / "note.md"
         self.source.write_bytes(b"one")
         self.proof = self.work / "proof.txt"
@@ -35,7 +30,7 @@ class Standalone(unittest.TestCase):
                            environment="offline", roots={"project": str(self.work)})
 
     def start(self):
-        self.spec.write_text(json.dumps(self.config), encoding="utf8")
+        self.spec.write_text(json.dumps(self.config), encoding="utf-8")
         result = self.invoke("start", self.spec)
         self.ident = result["id"]
         self.assertEqual(Path(result["folder"]), self.home / "verification-harness/runs" / self.ident)
@@ -43,12 +38,8 @@ class Standalone(unittest.TestCase):
         return result
 
     def invoke(self, *args, code=0):
-        proc = subprocess.run([sys.executable, "-B", "-X", "utf8", self.script, *args],
-                              env=dict(os.environ, CODEX_HOME=str(self.home), PYTHONPATH=""),
-                              cwd=self.work, encoding="utf8", capture_output=True, timeout=30)
-        self.assertEqual(proc.returncode, code, (args, proc.stderr, proc.stdout[-500:]))
-        self.assertNotIn("Traceback", proc.stderr)
-        return json.loads(proc.stdout) if code != 2 else proc.stderr
+        return helpers.run_cli(self, self.script, *args, cwd=self.work,
+                               env={"CODEX_HOME": str(self.home)}, code=code)
 
     def cmd(self, name, *args, **options):
         return self.invoke(name, self.ident, *args, **options)
@@ -96,6 +87,10 @@ class Standalone(unittest.TestCase):
         self.start()
         self.config.update(mode="replay", inputs=[str(self.source)], required=["render"],
                            scene=dict(before="before", after="after", total=1, scene=1))
-        self.spec.write_text(json.dumps(self.config), encoding="utf8")
+        self.spec.write_text(json.dumps(self.config), encoding="utf-8")
         self.assertIn("cannot change", self.cmd("harness", self.spec, code=2))
         self.assertFalse(self.cmd("audit", code=1)["audit"]["ready"])
+
+
+if __name__ == "__main__":
+    unittest.main()
