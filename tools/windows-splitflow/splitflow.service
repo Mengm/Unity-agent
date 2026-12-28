@@ -1,0 +1,27 @@
+[Unit]
+Description=SplitFlow Google AI loopback proxy (sing-box)
+After=network.target
+
+[Service]
+Type=simple
+User=splitflow
+Group=splitflow
+UMask=0077
+ExecStartPre=/usr/local/lib/splitflow/sing-box check -c /etc/splitflow/config.json
+ExecStart=/usr/local/lib/splitflow/sing-box run -c /etc/splitflow/config.json
+Restart=on-failure
+RestartSec=10s
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+
+[Install]
+WantedBy=multi-user.target
