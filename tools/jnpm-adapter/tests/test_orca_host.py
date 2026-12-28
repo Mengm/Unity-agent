@@ -1,6 +1,9 @@
 import json
+import os
 from pathlib import Path
+import shlex
 import sqlite3
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -9,10 +12,11 @@ from concurrent.futures import ThreadPoolExecutor
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from adapter import transaction
 from claude import Loop
-from orca_host import BOT, Host, identify, await_final, RESULTS, resolve_continuously, dispatcher_lock
+from receipt import record
+from orca_host import handoff, BOT, Host, identify, await_final, RESULTS, resolve_continuously, dispatcher_lock
 from unittest.mock import patch
 from test_preview import issue
-from orca_host import read_for_dispatch
+from orca_host import read_for_dispatch, LocalCLI, OrcaDisconnected, dispatch_one
 from preview import JNPMNetworkError
 import dispatcher
 
@@ -109,7 +113,7 @@ class LocalOrca:
                                body=root['subject']+' '+json.dumps(data, ensure_ascii=False)))
 
 
-class HostedTests(unittest.TestCase):
+class HostFixture(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -124,6 +128,16 @@ class HostedTests(unittest.TestCase):
     def query(self, args):
         return dict(ok=True,data={'getCurrentUser':{'id':77},'getIssuePriorities':[{'id':3,'fullName':'高'}],
                                   'searchIssues':dict(total=len(self.rows),entities=self.rows)}[args[1]])
+
+
+class HostedTests(HostFixture):
+    def setUp(self):
+        super().setUp()
+        # Exercise inbox recovery for handoffs created before local delivery.
+        def legacy(*args):
+            with patch('orca_host.delivery_condition', return_value='orca orchestration reply --id {handoff_message_id} '):
+                return dict(goal=handoff(*args)['goal'].split('按协议保存一次本地回执')[0])
+        self.enterContext(patch('orca_host.handoff', side_effect=legacy))
 
     def test_resolve_scope_and_instructions(self):
         self.host.start('resolve', self.loop, 80001)
@@ -277,6 +291,105 @@ class HostedTests(unittest.TestCase):
                 read_for_dispatch(request, self.root, True, events.append)
             sleep.assert_called_once_with(300)
         self.assertEqual([dict(status='jnpm_unavailable', retry_in_seconds=300)], events)
+
+    def test_orca_disconnect_is_distinct_from_permanent_errors(self):
+        cli = LocalCLI('orca')
+        def failure(message):
+            return subprocess.CompletedProcess([], 1, json.dumps(dict(ok=False, error=dict(message=message))), '')
+        for result in [failure('Orca closed the connection before responding.'),
+                       failure('connect ECONNREFUSED'), failure('read ECONNRESET'),
+                       subprocess.CompletedProcess([], 1, '', 'Unable to locate Orca.exe next to path'),
+                       subprocess.CompletedProcess([], 1, '', '')]:
+            with self.subTest(result=result), patch('orca_host.subprocess.run', return_value=result), \
+                    self.assertRaises(OrcaDisconnected):
+                cli('orchestration', 'check')
+        for error in (FileNotFoundError(), subprocess.TimeoutExpired([], 40), BrokenPipeError()):
+            with patch('orca_host.subprocess.run', side_effect=error), self.assertRaises(OrcaDisconnected):
+                cli('bot', 'list')
+        for result in [failure('permission denied'), failure('invalid terminal'),
+                       subprocess.CompletedProcess([], 1, 'bad json', 'configuration error')]:
+            with patch('orca_host.subprocess.run', return_value=result), self.assertRaises(RuntimeError):
+                cli('bot', 'list')
+
+    def test_reconnect_after_mailbox_disconnect_collects_reply_sent_during_outage(self):
+        def disconnect():
+            raise OrcaDisconnected('orchestration check')
+        self.call.outcomes = [disconnect]
+        events = []
+        def during_outage(seconds):
+            self.assertEqual(2, seconds)
+            self.assertTrue(self.host.status()['occupied'])
+            self.call.reply('unresolved')
+        with patch('orca_host.time.sleep', side_effect=during_outage):
+            result = dispatch_one(self.host, self.loop, 'resolve', 80001, None, None, events.append)
+        self.assertEqual('unresolved', result['receipt']['result'])
+        self.assertEqual(['running', 'orca_disconnected', 'orca_reconnected'], [e['status'] for e in events])
+        self.assertEqual(1, len(self.call.chats))
+        self.assertFalse(self.host.status()['occupied'])
+
+    def test_disconnect_after_side_effect_reconciles_instead_of_resending(self):
+        for i, command in enumerate([('orchestration', 'send'), ('agent', 'send'), ('terminal', 'close')]):
+            self.rows.append(issue(80100 + i, 3))
+            self.call.calls.clear()
+            self.call.outcomes = ['verified']
+            def lose_response(*args):
+                response = self.call(*args)
+                if args[:2] == command:
+                    raise OrcaDisconnected(' '.join(command))
+                return response
+            self.host.call = lose_response
+            with self.subTest(command=command), patch('orca_host.time.sleep') as sleep:
+                final = dispatch_one(self.host, self.loop, 'resolve', 80100 + i, None, None, lambda _: None)
+                self.assertEqual('verified', final['receipt']['result'])
+                sleep.assert_called_once_with(2)
+                for pair in (('orchestration', 'send'), ('agent', 'send'), ('terminal', 'close')):
+                    self.assertEqual(1, sum(a[:2] == pair for a in self.call.calls))
+
+    def test_outage_backs_off_and_revalidates_binding(self):
+        run = self.host.start('resolve', self.loop, 80001)
+        def unavailable(*args):
+            raise OrcaDisconnected('bot list')
+        self.host.call = unavailable
+        pauses = []
+        def wake(delay):
+            pauses.append(delay)
+            if len(pauses) == 7:
+                self.call.bots[0]['id'] = 'other'
+                self.host.call = self.call
+        with patch('orca_host.time.sleep', side_effect=wake), self.assertRaisesRegex(ValueError, 'Bot changed'):
+            dispatch_one(self.host, self.loop, 'resolve', None, self.host.current(), None, lambda _: None)
+        self.assertEqual([2, 4, 8, 16, 32, 60, 60], pauses)
+        self.assertEqual(run['tag'], self.host.current()['tag'])
+
+    def test_disconnect_does_not_reset_explicit_deadline(self):
+        self.host.start('resolve', self.loop, 80001)
+        def unavailable(*args):
+            raise OrcaDisconnected('bot list')
+        self.host.call = unavailable
+        with patch('orca_host.time.monotonic', side_effect=[10, 12, 13]), patch('orca_host.time.sleep') as sleep:
+            result = dispatch_one(self.host, self.loop, 'wait', None, self.host.current(), 3, lambda _: None)
+        sleep.assert_called_once_with(1)
+        self.assertTrue(result['timed_out'])
+        self.assertTrue(self.host.status()['occupied'])
+
+    def test_bound_continuation_must_finish_own_turn_in_original_chat(self):
+        job = self.host.start('resolve', self.loop, 80001)
+        self.call.goal_outcome = 'failure'
+        run = self.host.current()
+        run['continuation_request'] = 'end-request'
+        self.host.save(run)
+        self.call.reply('unresolved')
+        valid = dict(orcaSessionId=job['chat'], requestId='end-request', status='done', turn='own', outcome='success')
+        for bad in [dict(orcaSessionId='other'), dict(requestId='other'), dict(turn='shared'), dict(outcome='failure')]:
+            self.call.end_turn = dict(valid, **bad)
+            with self.assertRaisesRegex(ValueError, 'continuation'):
+                self.host.collect(self.loop)
+            self.assertTrue(self.host.status()['occupied'])
+        self.call.end_turn = dict(valid, status='timed_out')
+        self.assertEqual('running', self.host.collect(self.loop)['status'])
+        self.call.end_turn = valid
+        self.assertEqual('done', self.host.collect(self.loop)['status'])
+        self.assertEqual(1, len(self.call.chats))
 
     def test_dispatcher_lock_rejects_second_receiver_without_blocking_status(self):
         with dispatcher_lock(self.root):
@@ -443,7 +556,6 @@ class HostedTests(unittest.TestCase):
     def test_goal_inspects_chat_only_on_final_receipt(self):
         result = self.host.start('resolve', self.loop, 80001)
         self.assertIn('JNPM V2.4 [resolve]', self.call.goal)
-        self.assertIn('仅向原 handoff 回复一次 done', self.call.goal)
         self.call.entries = [dict(kind='approval', pending=True)]
         self.call.outcomes = ['blocked', 'needs_input', 'needs_approval', 'verified']
         done = await_final(self.host, self.loop, result)
@@ -452,45 +564,6 @@ class HostedTests(unittest.TestCase):
         self.assertEqual(1, sum(a[:2] == ('agent', 'read') for a in self.call.calls))
         self.assertEqual(1, len(self.call.chats))
         self.assertEqual('done', self.host.status()['status'])
-
-    def test_native_goal_is_a_single_queued_chat_command_after_binding(self):
-        for mode, issue_id in [('plan', 80001), ('resolve', 80002)]:
-            with self.subTest(mode=mode):
-                self.call.calls.clear()
-                result = self.host.start(mode, self.loop, issue_id)
-                bootstrap = self.call.mails[0]['body']
-                self.assertIn('NO_REPLY', bootstrap)
-                self.assertNotIn('/goal', bootstrap)
-                self.assertNotIn('jnpm.py', bootstrap)
-                self.assertTrue(bootstrap.startswith(f'JNPM V2.4 [{mode}]'))
-                self.assertNotIn('unity_goal_setter', bootstrap)
-                self.assertTrue(self.call.goal.startswith(f'/goal JNPM V2.4 [{mode}]'))
-                self.assertEqual(self.call.goal.count('/goal'), 1)
-                self.assertLessEqual(len(self.call.goal), 4000)
-                for term in ('unity_goal_setter', 'Task Goal v1', 'AC1', '不得代拟', '逐项'):
-                    self.assertIn(term, self.call.goal)
-                self.assertIn('内部记录', self.call.goal)
-                self.assertNotIn('在主会话展示', self.call.goal)
-                # The evaluator should need only the bound reply result, never a future turn.
-                condition, instructions = self.call.goal.split('执行要求：', 1)
-                self.assertIn('orca orchestration reply --id root', condition)
-                self.assertIn('messageId', condition)
-                self.assertIn('原线程', condition)
-                self.assertNotIn('NO_REPLY', self.call.goal)
-                self.assertNotIn('续轮', self.call.goal)
-                self.assertIn('第一句直接说准备查什么', instructions)
-                self.assertNotIn('{handoff_message_id}', self.call.goal)
-                self.assertEqual(self.call.goal, self.host.current()['goal'])
-                self.assertIn('正文', self.call.goal)
-                self.assertIn('评论', self.call.goal)
-                self.assertIn('静默核单', instructions)
-                self.assertIn(result['tag'], self.call.goal)
-                self.assertIn('结果不明只查原线程，不重发', self.call.goal)
-                self.assertEqual('request-1', self.host.current()['goal_request'])
-                self.host.collect(self.loop)
-                self.call.reply('cancelled')
-                self.host.collect(self.loop)
-                self.assertEqual(1, sum(a[:2] == ('agent', 'send') for a in self.call.calls))
 
     def test_receipt_can_settle_on_first_finished_turn_without_a_confirmation(self):
         self.host.start('plan', self.loop, 80001)
@@ -569,7 +642,7 @@ class HostedTests(unittest.TestCase):
         for version, issue_id in [('2.2', 80001), ('2.3', 80002)]:
             goal = f'/goal JNPM V{version} [resolve] 原授权'
             self.call.lost_goal = True
-            with (patch('orca_host.PROTOCOL', version), patch('orca_host.handoff', return_value=goal),
+            with (patch('orca_host.PROTOCOL', version), patch('orca_host.handoff', return_value=dict(goal=goal)),
                   self.assertRaisesRegex(OSError, 'Goal response lost')):
                 self.host.start('resolve', self.loop, issue_id)
             self.call.lost_goal = False
@@ -716,3 +789,153 @@ class HostedTests(unittest.TestCase):
         self.assertEqual('done', other.collect(self.loop)['status'])
         self.assertFalse(other.status()['occupied'])
         self.assertEqual(1, len(self.call.chats))
+
+
+class DurableTests(HostFixture):
+    def store(self, result='unresolved', **fields):
+        run = self.host.current()
+        body = run['tag'] + ' ' + json.dumps(dict(status='done', result=result, summary='结论', **fields))
+        return record(self.host.path, run['tag'], run['chat'], run['message'], body)
+
+    def test_goal_command_commits_from_a_separate_process(self):
+        directory = self.root / '.unity-agent/jnpm-loop'
+        host = Host(directory, self.root, self.call)
+        loop = Loop(directory, self.root, self.query)
+        result = host.start('resolve', loop, 80001)
+        command = self.call.goal.split('。用 ', 1)[1].split(' <UTF-8文件>', 1)[0]
+        body = self.root / '本单 回执.txt'
+        body.write_text(result['tag'] + ' {"status":"done","result":"unresolved","summary":"证据不足"}',
+                        encoding='utf-8-sig')
+        env = dict(os.environ, HOME=str(self.root), USERPROFILE=str(self.root))
+        ids = []
+        for _ in range(2):
+            output = subprocess.check_output([*shlex.split(command), str(body)], env=env, cwd=self.root,
+                                             encoding='utf-8', timeout=15)
+            ids.append(json.loads(output)['receipt_id'])
+        self.assertEqual(ids[0], ids[1])
+        self.assertEqual(ids[0], host.collect(loop)['receipt']['receipt_id'])
+
+    def test_native_goal_is_a_single_queued_chat_command_after_binding(self):
+        for mode, issue_id in [('plan', 80001), ('resolve', 80002)]:
+            with self.subTest(mode=mode):
+                self.call.calls.clear()
+                result = self.host.start(mode, self.loop, issue_id)
+                bootstrap = self.call.mails[0]['body']
+                self.assertIn('NO_REPLY', bootstrap)
+                self.assertNotIn('/goal', bootstrap)
+                self.assertNotIn('jnpm.py', bootstrap)
+                self.assertTrue(bootstrap.startswith(f'JNPM V2.4 [{mode}]'))
+                self.assertNotIn('unity_goal_setter', bootstrap)
+                self.assertTrue(self.call.goal.startswith(f'/goal JNPM V2.4 [{mode}]'))
+                self.assertEqual(self.call.goal.count('/goal'), 1)
+                self.assertLessEqual(len(self.call.goal), 4000)
+                for term in ('unity_goal_setter', 'Task Goal v1', 'AC1', '不得代拟', '逐项'):
+                    self.assertIn(term, self.call.goal)
+                self.assertIn('内部记录', self.call.goal)
+                self.assertNotIn('在主会话展示', self.call.goal)
+                # The evaluator should need only the bound reply result, never a future turn.
+                condition, instructions = self.call.goal.split('执行要求：', 1)
+                self.assertIn('--chat ' + result['chat'] + ' --id root', condition)
+                self.assertIn('receipt_id', condition)
+                self.assertIn('receipt.py', condition)
+                self.assertNotIn('NO_REPLY', self.call.goal)
+                self.assertNotIn('续轮', self.call.goal)
+                self.assertIn('第一句直接说准备查什么', instructions)
+                self.assertNotIn('{handoff_message_id}', self.call.goal)
+                self.assertEqual(self.call.goal, self.host.current()['goal'])
+                self.assertIn('正文', self.call.goal)
+                self.assertIn('评论', self.call.goal)
+                self.assertIn('静默核单', instructions)
+                self.assertIn(result['tag'], self.call.goal)
+                self.assertNotIn('orchestration reply', self.call.goal)
+                self.assertEqual('request-1', self.host.current()['goal_request'])
+                self.host.collect(self.loop)
+                self.store('cancelled')
+                self.host.collect(self.loop)
+                self.assertEqual(1, sum(a[:2] == ('agent', 'send') for a in self.call.calls))
+
+    def test_closed_tab_cleaned_mailbox_and_dispatcher_restart(self):
+        self.host.start('resolve', self.loop, 80001)
+        self.call.chats[0]['closed'] = True
+        self.call.mails.clear()
+        self.call.entries.clear()
+        self.call.terminal = None
+        self.call.calls.clear()
+        receipt_id = self.store()
+        self.assertFalse(self.call.calls)
+        other = Host(self.root, self.root, self.call)
+        self.call.state = 'working'
+        self.assertEqual('running', other.collect(self.loop)['status'])
+        self.call.state = None  # Cleared transcript, but the original turn is still provable.
+        self.call.wait_status = 'timed_out'
+        self.assertEqual('running', other.collect(self.loop)['status'])
+        self.call.wait_status = 'done'
+        self.assertEqual(receipt_id, other.collect(self.loop)['receipt']['receipt_id'])
+        self.assertFalse(any(a[0] == 'orchestration' for a in self.call.calls))
+        self.assertEqual(80002, other.start('resolve', self.loop, None)['issue'])
+
+    def test_new_handoff_ignores_mail_only_and_wakes_after_offline_commit(self):
+        result = self.host.start('resolve', self.loop, 80001)
+        self.call.reply('verified')
+        self.assertEqual('running', self.host.collect(self.loop)['status'])
+        self.call.calls.clear()
+        def commit(seconds):
+            self.assertEqual(2, seconds)
+            self.assertFalse(self.call.calls)
+            self.store()
+        with patch('orca_host.time.sleep', side_effect=commit):
+            done = await_final(self.host, self.loop, result)
+        self.assertEqual('unresolved', done['receipt']['result'])
+        self.assertFalse(any(a[0] == 'orchestration' for a in self.call.calls))
+
+    def test_orca_restart_during_settlement(self):
+        self.host.start('resolve', self.loop, 80001)
+        self.store('verified', mrs=[MR])
+        self.host.call = lambda *args: (_ for _ in ()).throw(OrcaDisconnected('bot list'))
+        def reconnect(seconds):
+            self.assertEqual(2, seconds)
+            self.call.mails.clear()
+            self.call.chats[0]['closed'] = True
+            self.host.call = self.call
+        events = []
+        with patch('orca_host.time.sleep', side_effect=reconnect):
+            result = dispatch_one(self.host, self.loop, 'resolve', None, self.host.current(), None, events.append)
+        self.assertEqual([MR], result['receipt']['mrs'])
+        self.assertEqual(1, sum(a[:2] == ('agent', 'send') for a in self.call.calls))
+        self.assertEqual(['orca_disconnected', 'orca_reconnected'], [e['status'] for e in events])
+
+    def test_expired_turn_needs_matching_request_and_done_session(self):
+        self.host.start('resolve', self.loop, 80001)
+        self.store()
+        wait = dict(status='unproven', reason='receipt_unavailable', requestId='other')
+        def call(*args):
+            return wait if args[:2] == ('agent', 'wait') else self.call(*args)
+        self.host.call = call
+        with self.assertRaisesRegex(ValueError, 'wrong Goal'):
+            self.host.collect(self.loop)
+        wait['requestId'] = 'request-1'
+        self.call.state = 'working'
+        self.assertEqual('running', self.host.collect(self.loop)['status'])
+        self.call.state = 'done'
+        self.assertEqual('done', self.host.collect(self.loop)['status'])
+
+    def test_bound_immutable_result(self):
+        run = self.host.start('resolve', self.loop, 80001)
+        body = run['tag'] + ' {"status":"done","result":"unresolved","summary":"结论"}'
+        for chat, message, value in [('other', 'root', body), (run['chat'], 'other', body),
+                                     (run['chat'], 'root', 'wrong ' + body),
+                                     (run['chat'], 'root', body[:-1] + ',"summary":"x"}')]:
+            with self.assertRaises(ValueError):
+                record(self.host.path, run['tag'], chat, message, value)
+        for invalid in ('verified', 'planned'):
+            with self.assertRaises(ValueError):
+                self.store(invalid)
+        with ThreadPoolExecutor(2) as pool:
+            ids = list(pool.map(self.store, ['unresolved', 'unresolved']))
+        self.assertEqual(ids[0], ids[1])
+        with self.assertRaisesRegex(ValueError, 'conflicting'):
+            self.store('cancelled')
+        self.assertEqual(ids[0], self.host.collect(self.loop)['receipt']['receipt_id'])
+        self.host.start('plan', self.loop, 80002)
+        self.assertEqual(ids[0], record(self.host.path, run['tag'], run['chat'], 'root', body))
+        self.assertEqual('running', self.host.collect(self.loop)['status'])

@@ -22,6 +22,8 @@ BOT = 'Unity工程协调官'
 PROTOCOL = '2.4'
 IDLE_SECONDS = 300
 HANDOFF_REF = '--id {handoff_message_id}'
+CHAT_REF = '--chat {chat_id}'
+RECEIPT_CLI = Path(__file__).resolve().with_name('receipt.py')
 # Bound older tasks retain their original Goal, approval scope and receipt format.
 GOAL_PROTOCOLS = ('2.2', '2.3', PROTOCOL)
 SUCCESS = {'plan': 'planned', 'resolve': 'verified'}
@@ -29,20 +31,51 @@ TERMINATIONS = {'rejected', 'cancelled', 'unresolved'}
 RESULTS = set(SUCCESS.values()) | TERMINATIONS
 
 
+class OrcaDisconnected(ConnectionError):
+    """The local IPC request lost its transport. A write may already have happened."""
+
+
+def connection_lost(message):
+    text = message.casefold()
+    return any(marker in text for marker in (
+        'orca closed the connection', 'connection closed', 'connection reset',
+        'connection refused', 'connection lost', 'socket hang up', 'broken pipe',
+        'connection was closed', 'socket closed', 'socket disconnected', 'connection timed out',
+        'econnreset', 'econnrefused', 'etimedout', 'epipe', 'unable to locate orca.exe',
+        'could not connect to orca', 'cannot connect to orca', 'orca is not running',
+        'timed out connecting', 'failed to connect to orca', 'connect enoent',
+    ))
+
+
 class LocalCLI:
     def __init__(self, exe):
         self.exe = exe
 
     def __call__(self, *args):
-        result = subprocess.run([self.exe, *args, "--environment", "local", "--json"],
-                                capture_output=True, encoding="utf-8", timeout=40)
-        response = json.loads(result.stdout)
-        if (args[:2] == ('agent', 'wait') and result.returncode == 2
-                and (response.get('result') or {}).get('status') == 'timed_out'):
+        operation = ' '.join(args[:2])
+        try:
+            result = subprocess.run([self.exe, *args, "--environment", "local", "--json"],
+                                    capture_output=True, encoding="utf-8", timeout=40)
+        except (subprocess.TimeoutExpired, ConnectionError, FileNotFoundError) as exc:
+            # The executable can temporarily disappear during an Orca update.
+            raise OrcaDisconnected(operation) from exc
+        try:
+            response = json.loads(result.stdout)
+        except json.JSONDecodeError as exc:
+            if (connection_lost(result.stderr or '') or connection_lost(result.stdout)
+                    or (not result.stdout.strip() and not (result.stderr or '').strip())):
+                raise OrcaDisconnected(operation) from exc
+            raise RuntimeError(f'Orca {operation} returned invalid JSON') from exc
+        if (args[:2] == ('agent', 'wait') and response.get('ok') is True
+                and (result.returncode, (response.get('result') or {}).get('status')) in
+                ((2, 'timed_out'), (1, 'unproven'))):
             return response['result']
         if result.returncode or response.get("ok") is not True:
-            raise RuntimeError(f"Orca {args[:2]} request={response.get('id')} "
-                               f"{response.get('error', {}).get('message', 'failed')}")
+            error = response.get('error') or {}
+            message = error.get('message', 'failed') if isinstance(error, dict) else str(error)
+            if connection_lost(str(error)) or connection_lost(result.stderr or ''):
+                raise OrcaDisconnected(operation)
+            raise RuntimeError(f"Orca {operation} request={response.get('id')} {message}")
         return response["result"]
 
 
@@ -80,10 +113,10 @@ def bootstrap(root, mode, marker):
             '本轮不执行任务、不调用工具、不回执，仅输出 NO_REPLY。任务和授权见本 Chat 随后的同标记原生目标。')
 
 
-def delivery_condition():
-    # Describe a completed event. Future silence cannot be proved at the first stop.
-    return (f'唯一结束条件：原线程的 done 回执已送达。以本 Chat 的 orca orchestration reply {HANDOFF_REF} '
-            '成功返回新 messageId 或原线程核实同一回执为准，当次即完成。')
+def delivery_condition(marker):
+    return (f'唯一结束条件：本单 done 已写入本机调度库，以下命令成功返回 receipt_id 即完成。'
+            f'用 "{sys.executable}" -B -X utf8 "{RECEIPT_CLI.as_posix()}" --tag {marker} '
+            f'{CHAT_REF} {HANDOFF_REF} --body-file <UTF-8文件> 。不依赖 Orca 消息，不调用 reply。')
 
 
 def handoff(root, job, mode, marker):
@@ -102,13 +135,14 @@ def handoff(root, job, mode, marker):
             f'按 "{(JNPM_CLI.parents[1] / "SKILL.md").as_posix()}" 只读核对字段、正文和必要评论。')
     missing = ('无有效提案时只读说明缺口并以 unresolved 结束。' if mode == 'resolve'
                else '无有效提案时保持只读，说明阻塞。')
-    return (f'/goal JNPM V{PROTOCOL} [{mode}] {delivery_condition()}'
+    prompt = (f'/goal JNPM V{PROTOCOL} [{mode}] {delivery_condition(marker)}'
             f'执行要求：仅在本 Chat 处理，唯一工作区 {root.as_posix()}。先读并遵守 {RULES.as_posix()}。'
             f'{goal}第一句直接说准备查什么。'
             f'执行前须委托只读原生子代理 unity_goal_setter 拟定目标。不得代拟。{missing}'
             '核实后将 Task Goal v1 和判据（AC1 起）存入内部记录，按最新版逐项留证。'
             '按协议验收或明确终止后先给用户一次结论，'
-            f'仅向原 handoff 回复一次 done，前缀为 {marker}。结果不明只查原线程，不重发。')
+            f'按协议保存一次本地回执，文件前缀为 {marker}。结果不明只用相同内容重试本地命令。')
+    return dict(delivery='local', goal=prompt)
 
 
 def bind_handoff(rows, run):
@@ -123,6 +157,35 @@ def bind_handoff(rows, run):
             or (run['message'] and root['id'] != run['message'])):
         raise ValueError('wrong handoff, chat or message')
     run.update(chat=target[len(PREFIX):], message=root['id'], sequence=root['sequence'])
+
+
+def validate_receipt(data, run):
+    if not isinstance(data, dict):
+        raise ValueError('expected a receipt object')
+    result = data.get('result')
+    if data.get('status') != 'done':
+        raise ValueError('invalid completion envelope')
+    if result not in (SUCCESS[run['mode']], *TERMINATIONS):
+        raise ValueError('receipt exceeds or misses goal')
+    needs_mrs = run['protocol'] == '2.4' and result == 'verified'
+    fields = {'status', 'result', 'summary'}
+    if needs_mrs:
+        fields.add('mrs')
+    if set(data) != fields:
+        raise ValueError('invalid completion envelope')
+    if not isinstance(data.get('summary'), str) or not data['summary'].strip():
+        raise ValueError('missing completion summary')
+    if needs_mrs:
+        links = data['mrs']
+        if not isinstance(links, list) or not links:
+            raise ValueError('missing MR links')
+        for link in links:
+            if not isinstance(link, str) or any(c.isspace() for c in link):
+                raise ValueError('invalid MR link')
+            url = urlsplit(link)
+            if (url.scheme != 'https' or not url.hostname or not url.path.strip('/')
+                    or url.username is not None or url.query or url.fragment):
+                raise ValueError('expected a clean HTTPS MR link')
 
 
 def completion(rows, run):
@@ -147,36 +210,23 @@ def completion(rows, run):
             if final:
                 raise ValueError('activity after final receipt')
             continue  # Historical messages never change scheduling or authorize work.
-        result = data.get('result')
-        if state != 'done':
-            raise ValueError('invalid completion envelope')
-        if result not in (SUCCESS[run['mode']], *TERMINATIONS):
-            raise ValueError('receipt exceeds or misses goal')
-        needs_mrs = run['protocol'] == '2.4' and result == 'verified'
-        fields = {'status', 'result', 'summary'}
-        if needs_mrs:
-            fields.add('mrs')
-        if set(data) != fields:
-            raise ValueError('invalid completion envelope')
-        if not isinstance(data.get('summary'), str) or not data['summary'].strip():
-            raise ValueError('missing completion summary')
-        receipt = dict(status='done', result=result, summary=data['summary'], message_id=msg['id'])
-        if needs_mrs:
-            links = data['mrs']
-            if not isinstance(links, list) or not links:
-                raise ValueError('missing MR links')
-            for link in links:
-                if not isinstance(link, str) or any(c.isspace() for c in link):
-                    raise ValueError('invalid MR link')
-                url = urlsplit(link)
-                if (url.scheme != 'https' or not url.hostname or not url.path.strip('/')
-                        or url.username is not None or url.query or url.fragment):
-                    raise ValueError('expected a clean HTTPS MR link')
-            receipt['mrs'] = links
+        validate_receipt(data, run)
+        receipt = dict(data, message_id=msg['id'])
         if final and receipt != final:
             raise ValueError('conflicting completion receipts')
         final = receipt
     return final
+
+
+def local_receipt(db, run):
+    row = db.execute('SELECT * FROM receipts WHERE tag=?', (run['tag'],)).fetchone()
+    if not row:
+        return None
+    if (row['chat'], row['message']) != (run['chat'], run['message']):
+        raise ValueError('wrong local receipt binding')
+    data = json.loads(row['payload'], object_pairs_hook=unique_object)
+    validate_receipt(data, run)
+    return dict(data, source='local', receipt_id=row['id'], recorded_at=row['created'])
 
 
 class Host:
@@ -188,11 +238,19 @@ class Host:
         with transaction(self.path) as db:
             db.execute('''CREATE TABLE IF NOT EXISTS handoffs(
                 tag TEXT PRIMARY KEY, active INTEGER UNIQUE, revision INTEGER NOT NULL, data TEXT NOT NULL)''')
+            db.execute('''CREATE TABLE IF NOT EXISTS receipts(
+                tag TEXT PRIMARY KEY REFERENCES handoffs(tag), chat TEXT NOT NULL, message TEXT NOT NULL,
+                id TEXT NOT NULL UNIQUE, payload TEXT NOT NULL, created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)''')
 
     def current(self):
         with transaction(self.path) as db:
             row = db.execute('SELECT data FROM handoffs WHERE active=1').fetchone()
             return json.loads(row[0]) if row else None
+
+    def receipt(self, run):
+        with closing(sqlite3.connect(self.path, timeout=15)) as db:
+            db.row_factory = sqlite3.Row
+            return local_receipt(db, run)
 
     def status(self):
         with transaction(self.path) as db:
@@ -240,8 +298,8 @@ class Host:
             db.execute('ATTACH DATABASE ? AS q', (str(loop.path),))
             tag = f'JNPM-{issue}-{uuid.uuid4().hex}'
             run = dict(tag=tag, mode=mode, job=job, workspace=str(self.root), bot=bot, name=self.name,
-                       protocol=PROTOCOL, prompt=bootstrap(self.root, mode, tag), goal=handoff(self.root, job, mode, tag),
-                       chat=None, message=None,
+                       protocol=PROTOCOL, prompt=bootstrap(self.root, mode, tag), chat=None, message=None,
+                       **handoff(self.root, job, mode, tag),
                        revision=0, status='reserved')
             if not db.execute("""UPDATE q.jobs SET state='dispatching',chat=? WHERE key=?
                      AND current=1 AND state='pending' AND chat IS NULL""",
@@ -267,6 +325,8 @@ class Host:
         # Bind the stop condition to the verified thread before saving the exact input.
         # Older saved goals have no placeholder and must be sent verbatim.
         run['goal'] = run['goal'].replace(HANDOFF_REF, '--id ' + run['message'])
+        if run.get('delivery') == 'local':
+            run['goal'] = run['goal'].replace(CHAT_REF, '--chat ' + run['chat'])
         # Persist the uncertain-send boundary before the only external mutation.
         run['status'] = 'sending_goal'
         self.save(run, bind_loop=loop)
@@ -304,11 +364,14 @@ class Host:
                 rows = self.call('orchestration', 'inbox', '--limit', '200', '--full')['messages']
                 bind_handoff(rows, run)
             chats = self.call('bot', 'chats', '--bot', run['bot'], '--all')['chats']
-            if not single([c for c in chats if c['id'] == run['chat'] and not c.get('home')
-                           and not c.get('closed')], 'bot chat'):
+            if not single([c for c in chats if c['id'] == run['chat'] and not c.get('home')], 'bot chat'):
                 raise ValueError('cannot verify dedicated Bot chat')
 
+            durable = run.get('delivery') == 'local'
+
             def inspect():
+                if durable:
+                    return self.receipt(run)
                 rows = self.call('orchestration', 'inbox', '--terminal', run['sender'],
                                  '--limit', '200', '--full')['messages']
                 return completion(rows, run)
@@ -326,23 +389,43 @@ class Host:
                 session = self._session(run, 100)
                 matches = [e for e in session.get('entries', []) if e.get('kind') == 'message'
                            and e.get('role') == 'user' and e.get('text') == run['goal']]
-                if len(matches) != 1:
+                if len(matches) != 1 and not (durable and final and not matches):
                     raise ValueError('Goal delivery uncertain; reconcile original Chat, never resend')
                 run.update(status='running', goal_reconciled=True)
                 self.save(run)
             if not final:
                 return view(run)
             # done can arrive while the session's Goal Stop hook is still evaluating.
-            if self._session(run, 1).get('state') != 'done':
+            state = self._session(run, 1).get('state')
+            # Cleared history can omit state. Only a confirmed own turn can substitute.
+            if state != 'done' and not (durable and state is None and run.get('goal_request')):
                 return view(run)
             if 'goal_request' in run:
                 turn = self.call('agent', 'wait', run['goal_request'], '--timeout', '1')
-                if (turn.get('requestId'), turn.get('orcaSessionId')) != (run['goal_request'], run['chat']):
+                # Orca may expire its send receipt independently of the transcript.
+                expired = (durable and state == 'done' and turn.get('status') == 'unproven'
+                           and turn.get('reason') == 'receipt_unavailable'
+                           and not run.get('continuation_request'))
+                if (turn.get('requestId') != run['goal_request']
+                        or turn.get('orcaSessionId', run['chat'] if expired else None) != run['chat']):
                     raise ValueError('wrong Goal turn or Chat')
                 if turn.get('status') == 'timed_out':
                     return view(run)
                 outcome = (turn.get('status'), turn.get('turn'), turn.get('outcome'))
-                if (outcome == ('done', 'own', 'failure') and termination_request and expected_tag
+                if (outcome == ('done', 'own', 'failure') and run.get('continuation_request')
+                        and run['mode'] == 'resolve'):
+                    # Only a separately requested continuation already bound to this Chat
+                    # can finish a failed Goal. A disconnect never sends a continuation.
+                    request = run['continuation_request']
+                    resumed = self.call('agent', 'wait', request, '--timeout', '1')
+                    if (resumed.get('requestId'), resumed.get('orcaSessionId')) != (request, run['chat']):
+                        raise ValueError('wrong continuation turn or Chat')
+                    if resumed.get('status') == 'timed_out':
+                        return view(run)
+                    if (resumed.get('status'), resumed.get('turn'), resumed.get('outcome')) != (
+                            'done', 'own', 'success'):
+                        raise ValueError('unverified continuation turn; keep workspace occupied')
+                elif (outcome == ('done', 'own', 'failure') and termination_request and expected_tag
                         and run['mode'] == 'resolve' and final['result'] == 'unresolved'):
                     # A paused Goal may have failed before the owner explicitly ended the
                     # investigation in a later turn. Keep both request IDs for the audit.
@@ -352,6 +435,8 @@ class Host:
                             termination_request, run['chat'], 'done', 'own', 'success'):
                         raise ValueError('unverified termination turn; keep workspace occupied')
                     run['termination_request'] = termination_request
+                elif expired:
+                    run['turn_evidence'] = 'local_receipt_and_finished_session'
                 elif outcome != ('done', 'own', 'success'):
                     raise ValueError('unverified Goal turn; keep workspace occupied')
             elif not run.get('goal_reconciled'):
@@ -394,9 +479,10 @@ def view(run, *, active=False):
                 issue=run['job']['issue'] if run['job'] else None, receipt=receipt)
 
 
-def await_final(host, loop, result, timeout=None, notify=None):
+def await_final(host, loop, result, timeout=None, notify=None, *, deadline=None):
     """Wait for completion only. An explicit process deadline never cancels a job."""
-    deadline = None if timeout is None else time.monotonic() + number(timeout)
+    if timeout is not None:
+        deadline = time.monotonic() + number(timeout)
     seen = set()
     if result['status'] == 'running' and notify:
         notify(result)
@@ -407,6 +493,13 @@ def await_final(host, loop, result, timeout=None, notify=None):
         remaining = 20 if deadline is None else deadline - time.monotonic()
         if remaining <= 0:
             return dict(result, timed_out=True, occupied=True)
+        if current.get('delivery') == 'local':
+            # No IPC, terminal or chat history is needed to notice a durable receipt.
+            if host.receipt(current):
+                result = host.collect(loop, expected_tag=current['tag'])
+            if result['status'] == 'running':
+                time.sleep(min(2, remaining))
+            continue
         mail = host.call('orchestration', 'check', '--terminal', current['sender'], '--peek', '--wait',
                          '--timeout-ms', str(max(1, int(min(20, remaining) * 1000))))['messages']
         # Peek leaves mail unread. Back off on repeated notifications.
@@ -445,22 +538,54 @@ def read_for_dispatch(argv, workspace, continuous, notify):
             time.sleep(IDLE_SECONDS)
 
 
+def dispatch_one(host, loop, mode, issue, run, timeout, notify):
+    """On disconnect resume the durable handoff, never replay a CLI mutation."""
+    delay = 2
+    deadline = None if timeout is None else time.monotonic() + number(timeout)
+    tag = run['tag'] if run else None
+    while True:
+        try:
+            if run:
+                result = host.collect(loop, expected_tag=tag, launch=True)
+            else:
+                result = host.start(mode, loop, issue)
+            if delay > 2:
+                notify(dict(status='orca_reconnected', issue=result.get('issue')))
+            if result['status'] != 'running':
+                return result
+            tag = result['tag']
+            return await_final(host, loop, result, notify=notify, deadline=deadline)
+        except OrcaDisconnected as exc:
+            run = host.current()
+            if tag and (not run or run['tag'] != tag):
+                raise ValueError('handoff changed while disconnected') from exc
+            if run:
+                tag = run['tag']
+            remaining = delay if deadline is None else min(delay, deadline - time.monotonic())
+            if remaining > 0:
+                notify(dict(status='orca_disconnected', operation=str(exc), retry_in_seconds=remaining,
+                            issue=run['job']['issue'] if run else issue))
+                time.sleep(remaining)
+            if deadline is not None and time.monotonic() >= deadline:
+                state = view(run, active=True) if run else {'status': 'idle'}
+                return dict(state, timed_out=True, occupied=bool(run))
+            delay = min(60, delay * 2)
+
+
 def resolve_continuously(host, loop, timeout, notify):
     """Resume a bound repair or claim the latest head. Only settlement permits another send."""
     run = host.current()
     if run and run['mode'] != 'resolve':
         raise ValueError('workspace occupied by another mode; use bot wait')
     while True:
-        if run:
-            result = host.collect(loop, expected_tag=run['tag'], launch=True)
-            run = None
-        else:
-            result = host.start('resolve', loop, None)
-        if result['status'] == 'idle':
-            notify(result)
+        final = dispatch_one(host, loop, 'resolve', None, run, timeout, notify)
+        run = None
+        if final.get('timed_out'):
+            return final
+        if final['status'] == 'idle':
+            notify(final)
             time.sleep(IDLE_SECONDS)
             continue
-        final = await_final(host, loop, result, timeout, notify)
         if final['status'] != 'done':
             return final
         notify(final)
@@ -508,10 +633,6 @@ def main(argv):
         loop = Loop(directory, root, lambda argv: read_for_dispatch(argv, root, continuous, notify))
         if continuous:
             return resolve_continuously(host, loop, args.timeout, notify)
-        if recovering:
-            result = host.collect(loop, expected_tag=run['tag'], launch=args.action == 'wait')
-            if args.action == 'collect':
-                return result
-        else:
-            result = host.start(args.action, loop, args.issue)
-        return await_final(host, loop, result, args.timeout, notify)
+        if args.action == 'collect':
+            return host.collect(loop, expected_tag=run['tag'])
+        return dispatch_one(host, loop, args.action, args.issue, run, args.timeout, notify)
