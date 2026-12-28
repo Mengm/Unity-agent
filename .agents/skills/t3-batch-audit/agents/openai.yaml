@@ -1,0 +1,3 @@
+interface:
+  display_name: "T3 Batch Audit"
+  short_description: "核对 T3 工单、会话、旧证据和两仓 MR，只汇报需要处理的差异。"

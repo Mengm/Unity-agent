@@ -139,7 +139,7 @@ class Junctions(unittest.TestCase):
         aliases = self.home / ".codex/skills"
         for folder in (*roots, aliases):
             self.assertEqual({dst.name for dst, _ in pairs if dst.parent == folder},
-                             set() if folder == aliases else expected)
+                             set(links.CODEX_SKILLS) if folder == aliases else expected)
             folder.mkdir(parents=True)
             CreateJunction(str(links.SKILLS / "rdc-cli"), str(folder / "rdc-cli"))
         (aliases / ".system").mkdir()
@@ -199,6 +199,8 @@ class Junctions(unittest.TestCase):
             if dst.name.endswith(".md"):
                 dst.parent.mkdir(parents=True, exist_ok=True)
                 dst.write_text("stale", encoding="utf-8")
+        for name in ("auto-goal", "jnpm-close-fix", "t3-batch-audit", "t3-proof-replay", "verification-harness"):
+            targets.append((self.home / ".codex/skills" / name, links.SKILLS / name))
         self.addCleanup(self.detach_links, targets)
 
         def setup(*args, expected=0):
@@ -212,6 +214,9 @@ class Junctions(unittest.TestCase):
         setup('--apply', '--adopt', '--skip-cli')
         for dst, src in targets:
             self.assertTrue(links.same_link(dst, src), dst)
+            if dst.parent == self.home / ".codex/skills":
+                self.assertTrue(dst.is_symlink())
+                self.assertTrue((dst / "SKILL.md").samefile(src / "SKILL.md"))
         self.assertEqual({p.stem for p in agents.glob('*.md')}, gen.ROLES | {'unity_reviewer', 'unity_goal_setter'})
         self.assertEqual(personal.read_text(), 'keep')
         setup('--check', '--skip-cli')

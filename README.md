@@ -24,7 +24,7 @@
 
 仅做本地开发时，使用 `.\setup.bat --apply --skip-cli` 和 `.\setup.bat --check --skip-cli` 跳过这两个 CLI。默认预览不联网登录，`--check` 会联网验证飞书身份，不发起授权。
 
-安装器统一为四个客户端建立联接：角色目录（`~/.claude/agents`、`~/.codex/agents`、`~/.gemini/agents`、`~/.gemini/config/agents`）、个人指令文件（本仓库的 `.claude/CLAUDE.md`、`.codex/AGENTS.md`、`.gemini/GEMINI.md`、`antigravity/GEMINI.md` 分别链接到 `~/.claude/CLAUDE.md`、`~/.codex/AGENTS.md`、`~/.gemini/GEMINI.md`、`~/.gemini/config/GEMINI.md`）、仓库内 `.claude/skills` 以及 `USER_SKILLS` 列出的用户级技能。角色目录包括七个共享角色和两个只读角色：[独立评审](.agents/agents/claude/unity_reviewer.md)、[目标制定员](.agents/agents/claude/unity_goal_setter.md)。设置了 `CLAUDE_CONFIG_DIR` 或 `CODEX_HOME` 时使用对应配置目录。已有实体目录或文件、其他联接时停止，不覆盖；用 `--adopt` 备份后再切换。
+安装器统一为四个客户端建立联接：角色目录（`~/.claude/agents`、`~/.codex/agents`、`~/.gemini/agents`、`~/.gemini/config/agents`）、个人指令文件（本仓库的 `.claude/CLAUDE.md`、`.codex/AGENTS.md`、`.gemini/GEMINI.md`、`antigravity/GEMINI.md` 分别链接到 `~/.claude/CLAUDE.md`、`~/.codex/AGENTS.md`、`~/.gemini/GEMINI.md`、`~/.gemini/config/GEMINI.md`）、仓库内 `.claude/skills` 以及 `USER_SKILLS` 列出的共享技能和 `CODEX_SKILLS` 列出的 Codex 目录符号链接。角色目录包括七个共享角色和两个只读角色：[独立评审](.agents/agents/claude/unity_reviewer.md)、[目标制定员](.agents/agents/claude/unity_goal_setter.md)。设置了 `CLAUDE_CONFIG_DIR` 或 `CODEX_HOME` 时使用对应配置目录。已有实体目录或文件、其他联接时停止，不覆盖；用 `--adopt` 备份后再切换。
 
 默认查找本机 Claude Bot“Unity工程协调官”。自定义名称请先设置 `$env:JNPM_ORCA_BOT = '实际名称'`。没有默认 Bot 且未指定名称时跳过 Bot 安装。匹配后为该 Bot 生成 [find-local-skill 双库入口](tools/orca/templates/claudecode/skills/find-local-skill/SETUP.md)，升级前自动备份旧版。安装器不创建 Bot 或注册全局技能。仅需角色时使用 `py -3 -B -X utf8 scripts/install_links.py --claude-agents --install`。
 

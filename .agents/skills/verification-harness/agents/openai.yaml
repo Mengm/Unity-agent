@@ -1,0 +1,4 @@
+interface:
+  display_name: "Verification Harness"
+  short_description: "按 T3 代码改动选测，运行验证、复查证据并在修复后重验"
+  default_prompt: "使用 $verification-harness 根据当前 T3 改动自动选测，执行验证并报告未覆盖项。"

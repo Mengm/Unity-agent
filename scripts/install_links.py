@@ -14,6 +14,7 @@ import install_bot_skill
 ROOT = Path(__file__).resolve().parents[1]
 SKILLS = ROOT / ".agents/skills"
 USER_SKILLS = ("bytedance-auth", "bytedance-codebase", "find-local-skill", "goal-setter")
+CODEX_SKILLS = ("auto-goal", "jnpm-close-fix", "t3-batch-audit", "t3-proof-replay", "verification-harness")
 RETIRED = {"unity-squad", "unity-squad-core", "unity-crash-squad", "unity-performance-squad",
            "unity-bugfix-squad", "unity-engine-squad"}
 
@@ -34,7 +35,13 @@ def file_matches(path, target):
             and path.resolve() == target.resolve())
 
 
+def codex_skill(target):
+    return target.parent == SKILLS and target.name in CODEX_SKILLS
+
+
 def same_link(path, target):
+    if codex_skill(target):
+        return path.is_symlink() and path.is_dir() and path.resolve() == target
     return matches(path, target) if target.is_dir() else file_matches(path, target)
 
 
@@ -90,6 +97,10 @@ def layout(home):
         yield dest / "agents", ROOT / client / "agents"
     yield ROOT / ".claude/skills", SKILLS
     yield from profiles(home)
+    for name in CODEX_SKILLS:
+        if not (SKILLS / name / "SKILL.md").is_file():
+            raise ValueError(f"Missing required skill: {name}")
+        yield codex / "skills" / name, SKILLS / name
     for name in USER_SKILLS:
         if not (SKILLS / name / "SKILL.md").is_file():
             raise ValueError(f"Missing required skill: {name}")
@@ -187,7 +198,9 @@ def install(home, plan, retire=()):
                     raise ValueError(f"Redirected backup: {saved}")
                 dst.rename(saved)
             done.append((dst, src, saved))
-            if src.is_dir():
+            if codex_skill(src):
+                os.symlink(src, dst, target_is_directory=True)
+            elif src.is_dir():
                 CreateJunction(str(src), str(dst))
             else:
                 os.symlink(str(src), str(dst))
@@ -197,7 +210,7 @@ def install(home, plan, retire=()):
         for dst, src, saved in reversed(done):
             if same_link(dst, src):
                 if src.is_dir():
-                    dst.rmdir()  # Unlink the junction only. Never recurse into its target.
+                    dst.rmdir()  # Unlink the directory link only. Never recurse into its target.
                 else:
                     dst.unlink()
             if saved and not os.path.lexists(dst):

@@ -1,6 +1,6 @@
 # Skill 分类索引
 
-本检出共 **94 个 skill，11 类用途**。点击名称可打开对应的 `SKILL.md`。也可以按来源查看 [Matt Pocock 技能导航](#matt-pocock)。
+本检出共 **99 个 skill，11 类用途**。点击名称可打开对应的 `SKILL.md`。也可以按来源查看 [Matt Pocock 技能导航](#matt-pocock)。
 
 未随本检出提供的 `ask-matt`、`report-shadercompile-errors`、`renderdoc-analyze` 按名查找，不计入统计。
 
@@ -9,14 +9,14 @@
 | 类型 | 数量 |
 |---|---:|
 | [Unity 源码与评审](#unity-research) | 3 |
-| [需求规划与任务执行](#planning) | 12 |
+| [需求规划与任务执行](#planning) | 16 |
 | [架构设计与代码质量](#engineering) | 7 |
 | [Unity 构建发布与包体操作](#build) | 11 |
 | [性能采集与内存分析](#performance) | 5 |
 | [图形渲染与资源检查](#graphics) | 7 |
 | [调试、崩溃与设备排障](#debugging) | 14 |
 | [飞书协作](#lark) | 11 |
-| [字节内部平台](#bytedance) | 5 |
+| [字节内部平台](#bytedance) | 6 |
 | [知识沉淀、学习与沟通](#knowledge) | 11 |
 | [Skill 与 Agent 工具](#agent-tools) | 8 |
 
@@ -76,6 +76,8 @@ lark-cli auth login --scope docx:document:readonly
 
 四端向三个用户级技能目录联接 `bytedance-auth`、`bytedance-codebase`、[find-local-skill](find-local-skill/SKILL.md) 和 [goal-setter](goal-setter/SKILL.md)。Codex 和 Gemini CLI 共用一处，Claude Code 和 Antigravity 各一处。查找入口从仓库按问题定位专业技能，跨项目使用无需安装全部技能。Orca 的同名专用入口另支持 T3 项目库。
 
+Codex 另在 `~/.codex/skills` 下为 auto-goal、jnpm-close-fix、t3-batch-audit、t3-proof-replay 和 verification-harness 创建目录符号链接。已有同名实体目录时先比对内容，再备份切换。
+
 完整技能库位于 `.agents/skills`，仓库内部的 `.claude/skills` 仍指向这里。升级时识别本检出的旧小队联接，即使源目录已移除也能归档。仅在用户级和原 Bot 的预览结果与预期一致时执行安装。
 
 在 Windows 的 Unity-agent 仓库根目录使用 Python 3.11+ 和 PyYAML。下面的命令生成配置、预览差异、建立联接并检查结果。
@@ -90,7 +92,7 @@ python -B -X utf8 scripts/generate_agents.py --check
 
 从全量安装升级时，先检查 `--dry-run` 列出的 `Archive`。执行 `--install` 或 `--repair` 会补齐缺失项，并把指向当前仓库同名技能的多余联接（含旧 Codex 别名）移到 `~/Unity-agent-links-<时间>/`，保留原目录结构。实体技能、系统文件和其他来源的无关入口保持原样。需要撤回时，先确认原位空闲，再将备份联接移回对应目录。不要递归删除联接。
 
-遇到 `Conflict` 时先核对同名项，合并要保留的差异后使用 `--repair --adopt` 备份并切换。用户角色目录存在其他角色时脚本会停止。验收时 `--check` 应报告 21 个链接（12 个用户技能、4 个角色目录、4 个个人指令文件、1 个仓库内部链接），待修改、冲突和待归档均为 0。新开会话刷新技能列表。只有 `USER_SKILLS` 中列出的技能才会联接到用户目录。
+遇到 `Conflict` 时先核对同名项，合并要保留的差异后使用 `--repair --adopt` 备份并切换。用户角色目录存在其他角色时脚本会停止。验收时 `--check` 应报告 26 个链接（12 个共享用户技能、5 个 Codex 技能、4 个角色目录、4 个个人指令文件、1 个仓库内部链接），待修改、冲突和待归档均为 0。新开会话刷新技能列表。只有 `USER_SKILLS` 和 `CODEX_SKILLS` 中列出的技能才会联接到用户目录。
 
 | 客户端 | 用户级角色目录 | 用户级 Skill 入口 |
 |---|---|---|
@@ -120,6 +122,10 @@ python -B -X utf8 scripts/generate_agents.py --check
 | Skill | 用途 |
 |---|---|
 | `ask-matt` | 根据当前问题选择合适的 skill 和工作流。 |
+| [auto-goal](auto-goal/SKILL.md) | 在 Codex 中按明确指派启动、恢复和跟踪 Goal。 |
+| [verification-harness](verification-harness/SKILL.md) | 根据 T3 改动选测、执行回归并复核验收证据。 |
+| [t3-proof-replay](t3-proof-replay/SKILL.md) | 核查原生测试、Unity 测试及历史回放证据。 |
+| [t3-batch-audit](t3-batch-audit/SKILL.md) | 对照工单清单，检查 Codex 任务、跨仓 MR 和回填遗漏。 |
 | [goal-setter](goal-setter/SKILL.md) | 从讨论或任务材料拟定目标、逐项验收依据及停止条件，可输出 `/goal` 草案，不启动执行。 |
 | [grill-me](grill-me/SKILL.md) | 通过连续访谈澄清计划与设计。 |
 | [grill-with-docs](grill-with-docs/SKILL.md) | 访谈澄清设计，并同步沉淀 ADR 和术语。 |
@@ -238,6 +244,7 @@ python -B -X utf8 scripts/generate_agents.py --check
 
 | Skill | 用途 |
 |---|---|
+| [jnpm-close-fix](jnpm-close-fix/SKILL.md) | 整理修复和验证信息，按授权回填并复核 JNPM 工单。 |
 | [jnpm-cli](jnpm-cli/SKILL.md) | 查询 JNPM 任务和 QA 报告，预演并验证授权写入。 |
 | [bytedance-auth](bytedance-auth/SKILL.md) | 管理 bytedcli 的 ByteCloud、SSO、ZTI 和 Titan 认证。 |
 | [bytedance-codebase](bytedance-codebase/SKILL.md) | 操作仓库、分支、MR 和 CI，跟踪评审评论、修复与 Resolve。 |

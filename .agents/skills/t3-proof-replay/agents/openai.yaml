@@ -1,0 +1,3 @@
+interface:
+  display_name: "T3 Proof Replay"
+  short_description: "核对 Unity 原始测试日志、必测清单和版本，区分历史回放与当前验收。"

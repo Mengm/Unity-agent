@@ -1,0 +1,4 @@
+interface:
+  display_name: "JNPM 修复回填与关单"
+  short_description: "核对修复原理、MR 与验证结果，回填 JNPM 并完成工单"
+  default_prompt: "用 $jnpm-close-fix 把本次修复原理、MR 和验证结果同步到对应的 JNPM 单子，并标记修复完成。"

@@ -1,0 +1,357 @@
+{
+  "scope": {
+    "name": "候选与范围",
+    "entry": "skills/unity-engine-test/scripts/verify_candidate.py",
+    "capability": "基线、源文件和编译产物哈希"
+  },
+  "build": {
+    "name": "引擎编译",
+    "entry": "skills/verify/scripts/jn-build-test.ps1",
+    "capability": "WinEditor Release 编译和可选 NativeTests"
+  },
+  "runner": {
+    "name": "测试启动",
+    "entry": "skills/verify/scripts/run-test.ps1",
+    "capability": "Native、EditMode、PlayMode 启动，须显式指定 Editor"
+  },
+  "env": {
+    "name": "本地联调",
+    "entry": "skills/verify/scripts/t3-env.ps1",
+    "capability": "包引用辅助，不能代替工作区指定的启动脚本"
+  },
+  "utr": {
+    "name": "Unity UTR",
+    "entry": "workspace/jnunity/utr.pl",
+    "capability": "引擎测试套件编排"
+  },
+  "native": {
+    "name": "原生测试",
+    "entry": "skills/unity-engine-test/scripts/run_native_tests.py",
+    "capability": "隔离 NativeTests，进程和 UTP 用例"
+  },
+  "utp": {
+    "name": "UTP 结果",
+    "entry": "skills/unity-engine-test/scripts/parse_native_results.py",
+    "capability": "校验 Begin / End、PID、状态、次数"
+  },
+  "summary": {
+    "name": "必测清单",
+    "entry": "skills/unity-engine-test/scripts/summarize_results.py",
+    "capability": "检查固定计划、候选与必测覆盖"
+  },
+  "proof": {
+    "name": "结果回放",
+    "entry": "skills/t3-proof-replay/scripts/replay.py",
+    "capability": "原生日志、NUnit 3 和 Inspector #877525"
+  },
+  "screen": {
+    "name": "白屏筛查",
+    "entry": "skills/t3-proof-replay/scripts/scene.py",
+    "capability": "路点 PNG、哈希、近白比例、缺图、导航失败"
+  },
+  "cli_host": {
+    "name": "T3 CLI 服务",
+    "entry": "workspace/Project-T3/client/PackageRepo/com.jngame.utils/Editor/UnityCLI/EditorCLIServer.cs",
+    "capability": "whoami 核对 DataPath 和 ProcessId，命令按程序集注册"
+  },
+  "local_compile": {
+    "name": "脚本编译",
+    "entry": "workspace/Project-T3/client/Assets/Scripts/GameEditor/Tools/LocalCompileCheckCli.cs",
+    "capability": "仅 PUBLISH_VERSION 下 Windows64，不代替引擎编译或其他平台"
+  },
+  "lod": {
+    "name": "LOD 专测",
+    "entry": "workspace/Project-T3/client/Assets/Scripts/GameEditor/Tools/StreamingLodSchedulingValidation.cs",
+    "capability": "Edit Mode 临时场景，采样、重入、复用和预算"
+  },
+  "gametest": {
+    "name": "Play Mode 探针",
+    "entry": "workspace/Project-T3/client/Packages/com.jngame.game-testability-t3/Editor/T3GameTestCli.cs",
+    "capability": "标准输入 GameTestRequest，核对业务响应"
+  },
+  "snapshot": {
+    "name": "场景快照",
+    "entry": "workspace/Project-T3/.claude/skills/gametest-unity-object/SKILL.md",
+    "capability": "对象、相机、RT 和管线状态"
+  },
+  "devprobe": {
+    "name": "开发包探针",
+    "entry": "workspace/Project-T3/.claude/skills/gametest-unity-object/scripts/invoke_gametest.ps1",
+    "capability": "PC / Android 开发包的 GameTest HTTP，须启用对应服务"
+  },
+  "pcc": {
+    "name": "提交前检查",
+    "entry": "workspace/Project-T3/client/PackageRepo/com.jngame.package-check/CLITools/PreCommitCheck.cs",
+    "capability": "检查目标矩阵和资源范围，避免误作单一编译"
+  },
+  "redbull": {
+    "name": "包体 C# 桥接",
+    "entry": "workspace/Project-T3/client/Packages/com.jngame.redbull-extensions/Editor/Console/RedBullCSharpCLI.cs",
+    "capability": "由 Editor 连接目标包体，单独核对设备身份"
+  },
+  "cli": {
+    "name": "Unity CLI",
+    "entry": "workspace/Project-T3/tools/client_tools/unity-cli/unity_cli.py",
+    "capability": "项目 Unity CLI，核对服务、工程和进程"
+  },
+  "cli2": {
+    "name": "包内 UnityCLI",
+    "entry": "workspace/Project-T3/client/PackageRepo/com.jngame.utils/Editor/UnityCLI/.shell/unitycli.py",
+    "capability": "包级 CLI，检查当前工程支持的命令"
+  },
+  "runtime": {
+    "name": "C# 运行时",
+    "entry": "workspace/Project-T3/.claude/skills/csharp-console/SKILL.md",
+    "capability": "读取运行状态和业务断言"
+  },
+  "luac": {
+    "name": "Lua 运行时",
+    "entry": "workspace/Project-T3/.claude/skills/lua-client-console/SKILL.md",
+    "capability": "客户端采集、功能探针"
+  },
+  "gm": {
+    "name": "GM",
+    "entry": "workspace/Project-T3/.claude/skills/gm/SKILL.md",
+    "capability": "受控测试环境驱动场景或状态"
+  },
+  "safe": {
+    "name": "Safe Mode",
+    "entry": "workspace/Project-T3/.claude/skills/unity-safe-mode-recovery/SKILL.md",
+    "capability": "同步和编译错误预检，避免破坏性修复"
+  },
+  "qa": {
+    "name": "渲染回归",
+    "entry": "workspace/Project-T3/.claude/skills/qa-render-test/SKILL.md",
+    "capability": "QA 路点、画质、UI、动画"
+  },
+  "report": {
+    "name": "渲染报告",
+    "entry": "workspace/Project-T3/tools/qa_tools/qa_render_test/qa_render_test.py",
+    "capability": "按用例对比基线，生成本地报告"
+  },
+  "watch": {
+    "name": "崩溃监控",
+    "entry": "workspace/Project-T3/.claude/skills/qa-crash-watch/SKILL.md",
+    "capability": "挂起、崩溃、设备丢失现场"
+  },
+  "pipe": {
+    "name": "功能测试总控",
+    "entry": "workspace/Project-T3/.claude/skills/qa-run-pipeline/SKILL.md",
+    "capability": "新功能按需求生成并执行测试"
+  },
+  "feature": {
+    "name": "功能验收",
+    "entry": "workspace/Project-T3/.claude/skills/qa-run-feature-tests/SKILL.md",
+    "capability": "Mock、接口、客户端、GM 验证"
+  },
+  "lua": {
+    "name": "Lua 测试",
+    "entry": "workspace/Project-T3/.claude/skills/lua-test/SKILL.md",
+    "capability": "离线、Unit、运行时、集成、Bot"
+  },
+  "luaci": {
+    "name": "Lua 预检",
+    "entry": "workspace/Project-T3/.claude/skills/local-lua-ci-test/SKILL.md",
+    "capability": "提交前 Lua CI 检查"
+  },
+  "mate": {
+    "name": "TestMate",
+    "entry": "workspace/Project-T3/.claude/skills/testmate-tester/SKILL.md",
+    "capability": "脚本逐例运行和调试"
+  },
+  "game": {
+    "name": "副本回归",
+    "entry": "workspace/Project-T3/.claude/skills/auto-test/SKILL.md",
+    "capability": "寻路、战斗及 BOSS 脚本测试"
+  },
+  "shader": {
+    "name": "Shader 变体",
+    "entry": "skills/shader-variant-analyzer/SKILL.md",
+    "capability": "变体清单与记录，不能代替编译和实机"
+  },
+  "parallel": {
+    "name": "并行 Pass",
+    "entry": "skills/unity-parallel-submit-pass/SKILL.md",
+    "capability": "扫描并行提交阻碍，仍需运行验证"
+  },
+  "rdc": {
+    "name": "RenderDoc",
+    "entry": "skills/rdc-cli/SKILL.md",
+    "capability": "按异常帧还原事件和资源绑定，另有 rdc.exe"
+  },
+  "dxgi": {
+    "name": "闪烁取证",
+    "entry": "skills/dxgi-flicker-capture/SKILL.md",
+    "capability": "Windows 连续画面和时间证据"
+  },
+  "gpu": {
+    "name": "蒙皮门禁",
+    "entry": "workspace/jnunity/Tools/Scripts/RunGPUSkinningPhase1Gate.ps1",
+    "capability": "仅 GPU Skinning Phase1 专项"
+  },
+  "vlog": {
+    "name": "V37 日志",
+    "entry": "workspace/v37-tests/qa_log_counts.py",
+    "capability": "历史异常指纹，路径写死，先适配"
+  },
+  "vpixel": {
+    "name": "V37 图像",
+    "entry": "workspace/v37-tests/qa_metrics.py",
+    "capability": "历史紫屏与低方差检测，路径写死，先适配"
+  },
+  "vq": {
+    "name": "V37 路点",
+    "entry": "workspace/v37-tests/qa_collect.py",
+    "capability": "历史路点采集，先适配"
+  },
+  "bc7": {
+    "name": "BC7 绑定",
+    "entry": "workspace/astc-bc7-fix-4770/verify-t3.py",
+    "capability": "案例专用采样和绑定验证，先适配"
+  },
+  "jnfs": {
+    "name": "JNFS 入包",
+    "entry": "skills/jnfs-package-inspect/SKILL.md",
+    "capability": "资产路径、索引、版本与包映射"
+  },
+  "artifact": {
+    "name": "资源追踪",
+    "entry": "skills/unity-artifact-inspect/SKILL.md",
+    "capability": "GUID、引用与 Library 产物"
+  },
+  "silk": {
+    "name": "Streaming",
+    "entry": "skills/silk-streaming-inspect/SKILL.md",
+    "capability": "场景层和导出数据"
+  },
+  "export": {
+    "name": "场景导出比较",
+    "entry": "workspace/Project-T3/jenkins_src/t3/export-scene/src/validator_result_compare.py",
+    "capability": "历史导出校验器输出对照"
+  },
+  "prof": {
+    "name": "实时 CPU",
+    "entry": "workspace/jnunity/.agents/skills/unity-runtime-profiler/SKILL.md",
+    "capability": "Editor 或 Player 指标和线程栈"
+  },
+  "capture": {
+    "name": "Player 采集",
+    "entry": "skills/unity-player-profiler-capture/SKILL.md",
+    "capability": "Windows 开发 Player 采集 .data"
+  },
+  "data": {
+    "name": "Profiler 离线",
+    "entry": "skills/analysis-profiler-data/SKILL.md",
+    "capability": "同窗帧、主线程、工作线程、等待"
+  },
+  "snap": {
+    "name": "内存对照",
+    "entry": "skills/unity-memory-profiler/SKILL.md",
+    "capability": ".snap 离线分析"
+  },
+  "vram": {
+    "name": "显存",
+    "entry": "workspace/Project-T3/.claude/skills/jn-gpu-memory-dashboard/SKILL.md",
+    "capability": "LOCAL / NON_LOCAL 分开比较"
+  },
+  "perf": {
+    "name": "现场性能",
+    "entry": "workspace/Project-T3/.claude/skills/qa-unityperf-locator/SKILL.md",
+    "capability": "将运行状态与采样帧对应"
+  },
+  "server": {
+    "name": "服务端性能",
+    "entry": "workspace/Project-T3/.claude/skills/t3-jnperf-flamegraph/SKILL.md",
+    "capability": "私服 jnperf 混合火焰图"
+  },
+  "upr": {
+    "name": "UPR",
+    "entry": "skills/diagnose-upr-performance/SKILL.md",
+    "capability": "已有线上报告分析，需可读数据"
+  },
+  "cdb": {
+    "name": "Windows 断点",
+    "entry": "workspace/jnunity/.agents/skills/unity-runtime-debugger/SKILL.md",
+    "capability": "引擎断点、线程栈和时序"
+  },
+  "csdebug": {
+    "name": "C# 断点",
+    "entry": "skills/unity-csharp-debug/SKILL.md",
+    "capability": "VS Code Unity 调试器联动"
+  },
+  "android": {
+    "name": "Android 调试",
+    "entry": "workspace/jnunity/.agents/skills/android-runtime-debugger/SKILL.md",
+    "capability": "LLDB、符号和线程栈"
+  },
+  "adb": {
+    "name": "设备日志",
+    "entry": "skills/watch-android-logs/SKILL.md",
+    "capability": "核对设备、包、PID 与日志"
+  },
+  "dump": {
+    "name": "崩溃分析",
+    "entry": "skills/local-crash-analysis/SKILL.md",
+    "capability": "本地 dump 与事故版本"
+  },
+  "hang": {
+    "name": "进程卡死",
+    "entry": "skills/unity-hang-analysis/SKILL.md",
+    "capability": "等待链和线程归属"
+  },
+  "gpuHang": {
+    "name": "GPU Hang",
+    "entry": "skills/unity-gpu-hang-diagnosis/SKILL.md",
+    "capability": "D3D12 设备丢失和资源生命周期"
+  },
+  "gpm": {
+    "name": "GPM",
+    "entry": "skills/gpm-crash-analysis/SKILL.md",
+    "capability": "版本、样本和发布后的补证"
+  },
+  "adp": {
+    "name": "ADP",
+    "entry": "skills/adp-issue-analysis/SKILL.md",
+    "capability": "历史构建、资源清单和包版本"
+  },
+  "ci": {
+    "name": "Alfred",
+    "entry": "skills/alfred-issue-analysis/SKILL.md",
+    "capability": "构建日志、产物和任务参数"
+  },
+  "review": {
+    "name": "代码评审",
+    "entry": "skills/unity-code-review/SKILL.md",
+    "capability": "风险和调用链复核"
+  },
+  "goal": {
+    "name": "目标审计",
+    "entry": "skills/auto-goal/scripts/task.py",
+    "capability": "检查、证据、复核、等待与恢复"
+  },
+  "batch": {
+    "name": "批量对账",
+    "entry": "skills/t3-batch-audit/scripts/audit.py",
+    "capability": "Goal 和 MR 快照检查"
+  },
+  "mr": {
+    "name": "Codebase",
+    "entry": "skills/bytedance-codebase/SKILL.md",
+    "capability": "MR 版本与评审回读"
+  },
+  "ticket": {
+    "name": "JNPM 收尾",
+    "entry": "skills/jnpm-close-fix/scripts/prepare.py",
+    "capability": "准备修复说明，单独授权后才写入"
+  },
+  "verify": {
+    "entry": "skills/verify/scripts/verify.py",
+    "name": "统一验证",
+    "capability": "候选快照、进程日志断言"
+  },
+  "gmcli": {
+    "entry": "workspace/Project-T3/tools/gm_tools_cli.py",
+    "name": "gm-tools CLI",
+    "capability": "QA 路点运行器"
+  }
+}
