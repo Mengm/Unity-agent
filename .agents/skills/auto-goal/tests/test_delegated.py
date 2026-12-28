@@ -13,6 +13,33 @@ class DelegatedTest(unittest.TestCase):
     def assign(self, code=0):
         return self.action("assign", "QA", "isolated run", "--tester", "child", code=code)
 
+    def test_brief_assignment_and_gate_lookup(self):
+        self.action("harness", self.spec)
+        note = "Windows Editor · use existing NUnit adapter"
+        self.action("assign", "QA", note, "--tester", "child")
+        self.assertNotIn("assignment", self.cli("--brief", "show", self.task))
+        self.thread = "child"
+        brief = self.cli("--brief", "show", self.task)
+        self.assertEqual(brief["assignment"], note)
+        self.assertNotIn("task", brief)
+        machine = self.action("show", "--gate", "VH.editmode")
+        self.assertEqual(machine["adapter"], "nunit")
+        self.assertEqual(machine["tool_entries"], {})
+        self.assertNotIn("audit", machine)
+        manual = self.action("show", "--gate", "managed")
+        self.assertTrue(manual["tool_entries"]["cli"]["capability"])
+        self.assertNotIn("proof", manual["tool_entries"])
+        self.assertTrue(all(t["role"] == "test" for t in manual["tool_entries"].values()))
+        self.thread = "first"
+        self.action("wait", "external", "paused")
+        self.thread = "child"
+        self.assertNotIn("assignment", self.cli("--brief", "show", self.task))
+        self.thread = "first"
+        self.action("unwait", "ready")
+        self.action("collect", "QA", "done")
+        self.thread = "child"
+        self.assertNotIn("assignment", self.cli("--brief", "show", self.task))
+
     def test_isolated_run(self):
         self.assign(code=2)
         self.action("harness", self.spec)
@@ -76,4 +103,6 @@ class DelegatedTest(unittest.TestCase):
         self.assertEqual(self.action("run")["audit"]["checks"]["VH.editmode"]["state"], "review")
         self.cs.write_bytes(b"v3")
         self.assertTrue(self.cli("--brief", "audit", self.task, code=1)["hold"])
+        self.assertNotIn("assignment", self.cli("--brief", "show", self.task))
+        self.action("show", "--gate", "scope", code=2)
         self.action("review", "VH.editmode", "stale", "--reviewer", "child", code=2)

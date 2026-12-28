@@ -115,7 +115,7 @@ GATES = {
     "player": _gate("win_dlls win_gameassembly runner", "Windows Player 实际构建和进程，核对启动、关窗、重入、清理和退出码", "ci cdb watch"),
     "device": _gate("android_workflow", "真机编译部署、安装包、架构、版本与 PID 一致，目标路径命中", "adb android"),
     "lua": _gate("lua luaci", "离线 Mock、单元和相关 Bot 用例", "luac"),
-    "feature": _gate("cli gametest devprobe feature live_test qa_env testmate bot_cli", "在目标环境读取业务状态并验证正向与反例", "luac runtime gm"),
+    "feature": _gate("feature live_test testmate bot_cli devprobe", "在目标环境读取业务状态并验证正向与反例", "luac runtime gm"),
     "assets": _gate("export", "导出清单、包映射、资源引用或场景层与改动匹配", "artifact jnfs silk"),
     "timeline": _gate("timeline_repro timeline_test", "按精确复现步骤播放 Timeline/脚本动画并核对录屏与对照结果", "watch"),
     "level_assembly": _gate("level_assembly", "拼接关卡配置扫描与运行时块内实体核对通过", "silk"),
@@ -222,6 +222,32 @@ def gate_diagnostics(gate_id):
         return []
     return [dict(id=tid, name=TOOLS[tid]["name"], entry=TOOLS[tid]["entry"])
             for tid in meta["diagnostics"] if tid in TOOLS]
+
+
+def selected_tools(plan_obj):
+    """Return resolved entries ONLY for tools/diagnostics actually referenced by this plan."""
+    ids = []
+    for gate in plan_obj.get("gates", []):
+        for tid in (*gate.get("tools", ()), *gate.get("diagnostics", ())):
+            if tid in TOOLS and tid not in ids:
+                ids.append(tid)
+    return {tid: dict(name=TOOLS[tid]["name"], role=TOOLS[tid]["role"], entry=TOOLS[tid]["entry"]) for tid in ids}
+
+
+def format_plan(plan_obj, *, full=False, max_why=3):
+    """Prepare plan output for stdout: attach scoped tool_entries and cap repeated why lists."""
+    out = dict(plan_obj)
+    if not full:
+        gates = []
+        for gate in plan_obj.get("gates", []):
+            row = dict(gate)
+            why = row.get("why", [])
+            if len(why) > max_why:
+                row["why"] = [*why[:max_why], f"+{len(why) - max_why} more"]
+            gates.append(row)
+        out["gates"] = gates
+    out["tool_entries"] = selected_tools(plan_obj)
+    return out
 
 
 def load_catalog():
@@ -434,4 +460,4 @@ def expand(config):
 
 if __name__ == "__main__":
     import sys
-    print(json.dumps(plan(expand(load(sys.argv[1]))), ensure_ascii=False, indent=2))
+    print(json.dumps(format_plan(plan(expand(load(sys.argv[1])))), ensure_ascii=False, indent=2))

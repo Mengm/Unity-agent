@@ -13,6 +13,7 @@ from verification import (
     atomic_write,
     evaluate,
     execute,
+    gate_view,
     inspect_task,
     learning,
     register,
@@ -183,6 +184,8 @@ def parse():
                    "check", "fail", "pivot", "verify", "review", "wait", "unwait"):
         p = sub.add_parser(action)
         p.add_argument("id")
+        if action == "show":
+            p.add_argument("--gate", help="only this registered check and its execution options")
         if action == "audit":
             learning.options(p)
         if action in ("show", "audit"):
@@ -263,6 +266,9 @@ def main():
             task = json.loads(state.read_text(encoding="utf-8"))
             require(task["id"] == task_id and Path(task["workspace"]) == workspace,
                     f"Task belongs to {task['workspace']}. Check the task ID and working directory")
+            if cmd == "show" and a.gate:
+                emit(gate_view(task, a.gate))
+                return 0
             if cmd not in ("show", "audit"):
                 apply(task, a, folder, state_out=run_state)
         if cmd not in ("show", "audit"):
@@ -277,14 +283,24 @@ def main():
         if cmd in ("harness", "run") or (cmd == "new" and a.verification):
             out["harness"] = task["harness"]
         if cmd == "show":
-            out["task"] = task
+            view = dict(task)
+            view["checks"] = {
+                k: {ck: cv for ck, cv in item.items() if ck != "file_stats"}
+                for k, item in task.get("checks", {}).items()
+            }
+            out["task"] = view
         if a.brief:
             vh_state = task.get("harness", {})
             out = dict(id=task_id, folder=str(folder), ready=audit["ready"],
                        pending=audit["pending"], blocked=list(audit["blocks"]),
                        wait=audit["wait_for"], open=list(audit["open_assignments"]),
                        tester=task.get("tester"), hold=audit["harness"].get("hold"),
+                       machine=audit["harness"].get("machine", []),
                        attempt=vh_state.get("last", {}).get("attempt"))
+            tester = task.get("tester")
+            if (cmd == "show" and tester and tester["thread"] == os.getenv("CODEX_THREAD_ID")
+                    and not out["hold"] and not out["wait"]):
+                out["assignment"] = task["assignments"][tester["job"]]
         learning.report(cmd, task, audit, a, out, plan_data=plan_data)
         emit(out)
         if cmd == "run" and not task["harness"]["last"]["ok"]:

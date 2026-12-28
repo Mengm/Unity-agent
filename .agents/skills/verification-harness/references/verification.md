@@ -1,6 +1,6 @@
 # T3 Verification Harness
 
-保持任务工作目录不变。配置和证据写入仓外任务目录，主控根据现场生成 JSON，不让用户手写。脚本负责选测、执行已接通的检查、保存证据和阻止误放行。主控负责构建、修复业务代码、处理其他检查并复核。工具清单见 [tools.json](../scripts/tools.json)，选测规则、claims 映射和检查标准见 [selector.py](../scripts/selector.py)。
+保持任务工作目录不变。配置和证据写入仓外任务目录，主控根据现场生成 JSON，不让用户手写。脚本负责选测、执行已接通的检查、保存证据和阻止误放行。主控负责构建、修复业务代码、处理其他检查并复核。`plan` 会自动附带本次命中工具的 `tool_entries`（无需整份读取 `tools.json`）；选测规则与 `CLAIMS` 定义见 [selector.py](../scripts/selector.py)。
 
 工具清单中的 `skills/` 相对本技能所在的技能库，`workspace/` 相对启动时的工作目录。使用 T3 工具或运行 `tests/test_executors.py` 时，从包含 `Project-T3` 等联接的 T3 工作区根目录启动。
 
@@ -22,7 +22,7 @@
 
 - `git` 支持 `engine` 和 `packages`，`base` 取与 `HEAD` 的共同祖先，省略时从 `HEAD` 起算，包含暂存、未暂存、未忽略的新文件及删除。P4 用 `"p4":{"root":"Project-T3","change":"default"}` 或具体编号。显式文件使用 `engine/…`、`packages/…`、`project/client/…`，删除项另列入 `deleted`。跨仓按用户要求确认范围，分仓执行时标 `cross_repo:true`。
 - 按实际任务补 `symbols`、`claims`（可用键以 [selector.py](../scripts/selector.py) 的 `CLAIMS` 为准，支持 `bug` 复现验证、`fix` 红绿对照、`tai`/`tai-camera`、玩法专项及性能/内存/崩溃排查等），用 `required` 增补检查，用 `independent` 指定需独立复核的检查。均为字符串数组，检查名不带 `VH.`。未知变更需复核 `classify` 并补全范围。
-- 从计划的 `gates[].why` 和 `tools` 核对命中原因与测试执行入口（[tools.json](../scripts/tools.json) 中 `role=test` 只做测试执行，`role=diagnostic` 仅在失败 `error.json` 或显式排障声明时提示）。在 PowerShell 中将 `$spec` 指向本轮配置。仅规划时可只提供 `files`、`git` 或 `p4` 和验收声明。执行时用完整配置，脚本默认从当前工作区解析路径。
+- 从计划的 `gates[].why`（超过 3 项自动折叠，完整列表在 `plan.json` 或加 `--full`）和 `tool_entries` 核对命中原因与测试执行入口（`role=test` 只做测试执行，`role=diagnostic` 仅在失败 `error.json` 或显式排障声明时提示；同一检查有多个候选工具时按场景择一，不必全读）。仅规划时可只提供 `files`、`git` 或 `p4` 和验收声明；执行时用完整配置，脚本默认从当前工作区解析路径。
 
 ## 选择一个入口
 
@@ -33,8 +33,8 @@
 $vh = Join-Path $SkillDir "scripts/harness.py"
 $cli = "Project-T3/tools/client_tools/unity-cli/unity_cli.py"
 $client = "Project-T3/tools/cli/t3_client"
-python -B -X utf8 $vh plan $spec
-$session = python -B -X utf8 $vh start $spec | ConvertFrom-Json
+python -B -X utf8 $vh --brief plan $spec
+$session = python -B -X utf8 $vh --brief start $spec | ConvertFrom-Json
 $id = $session.id
 ```
 
@@ -42,16 +42,18 @@ $id = $session.id
 
 ```powershell
 $vh = Join-Path $SkillDir "../auto-goal/scripts/task.py"
-python -B -X utf8 $vh harness $id $spec
+python -B -X utf8 $vh --brief harness $id $spec
 ```
 
-两个入口共用以下命令。在 `audit.harness.machine` 非空时执行 `run`。只有人工或 Agent 检查时，直接按下文收集并登记证据。机器项也需要复核。
+两个入口都支持 `--brief show ID`。已登记检查缺少操作信息时，用 `show ID --gate VH.render`（替换为实际检查名）只查该项的标准、适用攻略路径和工具能力。已有 `adapter` 时不列备选工具。该查询不执行检查，不改变验收范围。计划失效先刷新。
+
+以下为独立会话示例。auto-goal 的 `run` 由受派测试线程执行，最终 `audit` 由主控执行。在 `machine` 非空时执行 `run`。只有人工或 Agent 检查时，直接按下文收集并登记证据。机器项也需要复核。
 
 ```powershell
-if ($session.audit.harness.machine.Count) { python -B -X utf8 $vh run $id }
-python -B -X utf8 $vh show $id
+if ($session.machine.Count) { python -B -X utf8 $vh --brief run $id }
+python -B -X utf8 $vh --brief show $id
 # 在完成每项检查和复核后审计
-python -B -X utf8 $vh audit $id
+python -B -X utf8 $vh --brief audit $id
 ```
 
 独立会话默认保存在 Codex 主目录下的 `verification-harness/runs`。恢复用同一入口、工作目录和 ID。独立入口用 `verification.json` 存储状态，`auto-goal` 仍用 `state.json`。可在子命令前加 `--root 仓外目录` 指定隔离位置，后续命令保持相同参数。脚本不会操作原生 Goal。

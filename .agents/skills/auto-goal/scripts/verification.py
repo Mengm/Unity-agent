@@ -11,7 +11,7 @@ sys.path.insert(0, str(CORE))
 import runner
 import learning
 from evaluator import evaluate, inspect_task
-from runner import execute, register, status, status_with_plan
+from runner import execute, gate_view, register, status, status_with_plan
 from selector import atomic_write
 
 runner.HOST_FILES = (HERE / "task.py", Path(__file__).resolve())

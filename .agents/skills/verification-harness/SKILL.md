@@ -1,17 +1,20 @@
 ---
 name: verification-harness
-description: 在普通对话或 auto-goal 中按 Git / P4 差异选测并验证 T3 引擎、UPM 包和项目改动。涵盖 TAI 普通/复合关卡、SceneViewCameraInfo 书签巡检、QA 路点规划、Silk 动态图层、StreamingLOD、进场切场、画质路点、Inspector 预览、Vulkan、虚拟纹理、序列化与退出；支持 T3 Unity CLI、NativeTests、离线查询、历史回放和验证经验自动积累。
+description: 按 Git / P4 差异精准选测并验证 T3 引擎、UPM 包与项目改动，支持自动化执行器、功能攻略、Bug 复现、历史回放和经验沉淀。
 ---
 # Verification Harness
 
-按[操作手册](references/verification.md)从现场生成配置，按[功能地图](features/README.md)选读计划 `features` 命中的条目复核业务路径。只请求选测或查验证方法时停在计划，不启动应用；要求验证时实际执行并按原始证据复核。
+主控按[操作手册](references/verification.md)生成配置并先跑 `plan`。已登记的任务从 `--brief show ID` 继续，测试线程按[测试线程段](../auto-goal/references/verification.md#测试线程)执行。只选测时停在计划，不启动应用；要求验证时实际执行并按原始证据复核。
 
-涉及候选冻结、WinEditor 构建、UPM 联调、Unity 测试、红绿对照、异常日志或渲染路点时，先读 [自动化执行器](references/adapters.md)，按授权范围配置顶层选项，优先复用 `verify`、`unity-engine-test`、`qa-render-test` 和 `t3-proof-replay`。
+**按需读取**
+- 日常用 `--brief`。只选测时看 `plan` 的命中原因和入口，保留所有必测项。无需预读 `scripts/tools.json`、`features/README.md` 或候选 Skill 正文。
+- 已配置的机器项直接 `run`，配置或排障才查[执行器对应小节](references/adapters.md)。人工项复用交接，缺信息时用 `show ID --gate VH.项` 查看该项的工具能力和攻略路径。按当前步骤选定入口后再读，攻略只取命中且适用的段落。
+- 同一流程由执行方查阅，交接只带入口、条件和关键约束。输入或工具变化、出现具体阻塞时再查差异。复用流程仍须独立核对当前候选、原始证据和必测要求。
 
 ## 执行入口与边界
 
-1. **入口选择**：普通对话直接用 [harness.py](scripts/harness.py) 的 `plan` / `start`；已有 auto-goal 任务时沿用原 ID 并遵循[隔离测试流程](../auto-goal/references/verification.md)（主控用 `task.py harness` 登记，派 `unity_tester` 独立执行）。
-2. **选测与取证**：按改动仓库、路径边界、代码符号和验收声明精准选测。计划的 `gates[].tools` 只列出真正的测试执行 / Bug 复现 Skill 与运行器（见 [工具索引](scripts/tools.json) 中 `role=test`），查数据与调试排障工具（`role=diagnostic`）仅在检查失败写 `error.json` 或显式 `crash`/`memory`/`performance` 声明时提供。自动检查用 `run`，其余按计划执行并用 `verify` 绑定原始文件。Editor 操作优先项目 T3 Unity CLI，先核对进程、工程和产物。
+1. **入口选择**：普通对话用 [harness.py](scripts/harness.py) 的 `plan` / `start`；已有 `auto-goal` 任务沿用原 ID 并遵循[隔离测试流程](../auto-goal/references/verification.md)（主控 `task.py --brief harness` 登记，派 `unity_tester` 独立执行）。
+2. **选测与取证**：`gates[].tools` 仅含真正的测试执行 / Bug 复现 Skill（`role=test`），查数据与调试排障工具（`role=diagnostic`）只在检查失败 `error.json` 或显式 `crash`/`memory`/`performance` 声明时提供。自动检查用 `run`，其余按计划执行并用 `verify` 绑定原始文件。Editor 操作优先项目 T3 Unity CLI，先核对进程、工程和产物。
 3. **失败与刷新**：区分环境、覆盖不足和产品问题；仅验收或只读请求不得改产品。同类重复失败先记 `pivot`，跨仓连续三轮失败停止并报告。输入、候选或配置变化后用 `harness ID 配置文件` 刷新原记录。
 4. **复核与放行**：核对原始输出，区分自查和独立复核，只在 `audit.ready` 为真且全部要求覆盖后通过。历史回放使用独立 `--root` 与 `mode=replay`，明确实跑与归档范围，绝不放行当前产品。
 

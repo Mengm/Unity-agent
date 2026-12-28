@@ -220,6 +220,22 @@ def status(task):
     return status_with_plan(task)[0]
 
 
+def gate_view(task, key):
+    """Resolve one active check without emitting the task, evidence or other routes."""
+    key = key.removeprefix("VH.")
+    require("VH." + key in task.get("harness", {}).get("ids", ()), "Unknown or inactive gate")
+    status_info, plan_data = status_with_plan(task)
+    require(not status_info["hold"], status_info["hold"])
+    gate = next(g for g in plan_data["gates"] if g["id"] == key)
+    adapter = plan_data["adapters"].get(key)
+    entries = {} if adapter else selector.selected_tools({"gates": [gate]})
+    for tid, entry in entries.items():
+        entry["capability"] = TOOLS[tid]["capability"]
+    return dict(id="VH." + key, criterion=gate["criterion"], adapter=adapter,
+                tool_entries=entries, recipes=[f["recipe"] for f in plan_data.get("features", ())
+                                              if key in f["gates"]])
+
+
 def external(out, script, *argv):
     proc = subprocess.run([sys.executable, "-B", "-X", "utf8", str(script), *map(str, argv)],
                           capture_output=True, encoding="utf-8", timeout=600)

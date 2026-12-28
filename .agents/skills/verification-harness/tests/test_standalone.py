@@ -48,6 +48,11 @@ class Standalone(unittest.TestCase):
         self.config["independent"] = ["docs"]
         self.start()
         self.assertEqual(self.invoke("plan", self.spec)["adapters"], {})
+        view = self.cmd("show", "--gate", "VH.scope")
+        self.assertEqual(set(view["tool_entries"]), {"scope", "verify"})
+        self.assertNotIn("task", view)
+        self.assertEqual(self.cmd("show", "--gate", "docs")["tool_entries"], {})
+        self.cmd("show", "--gate", "render", code=2)
         for key in ("VH.scope", "VH.docs"):
             self.cmd("verify", key, "fixture", "--author", "A", "--file", self.proof)
             if key == "VH.docs":
@@ -66,6 +71,8 @@ class Standalone(unittest.TestCase):
         self.config.update(mode="replay", inputs=[str(self.source)], files=["project/Editor/N.cs"],
                            nunit={"editmode": dict(xml="test.xml", receipt="receipt.json", expected=["N.Case"])})
         self.start()
+        self.cmd("show", "--gate", "scope", code=2)
+        self.assertEqual(self.cmd("show", "--gate", "editmode")["adapter"], "nunit")
         self.cmd("run", code=1)
         self.assertEqual(self.cmd("run", code=1)["audit"]["checks"]["VH.editmode"]["state"], "replan")
         self.cmd("run", code=2)
@@ -90,6 +97,22 @@ class Standalone(unittest.TestCase):
         self.spec.write_text(json.dumps(self.config), encoding="utf-8")
         self.assertIn("cannot change", self.cmd("harness", self.spec, code=2))
         self.assertFalse(self.cmd("audit", code=1)["audit"]["ready"])
+
+    def test_brief_output_and_show_hides_file_stats(self):
+        self.spec.write_text(json.dumps(self.config), encoding="utf-8")
+        planned = self.invoke("--brief", "plan", self.spec)
+        self.assertNotIn("inputs", planned)
+        self.assertIn("tool_entries", planned)
+        started = self.invoke("--brief", "start", self.spec)
+        self.ident = started["id"]
+        self.assertNotIn("audit", started)
+        self.assertEqual(sorted(started["pending"]), ["VH.docs", "VH.scope"])
+        self.cmd("verify", "VH.scope", "fixture", "--author", "A", "--file", self.proof)
+        shown = self.cmd("show")
+        self.assertNotIn("file_stats", shown["task"]["checks"]["VH.scope"])
+        brief_show = self.invoke("--brief", "show", self.ident)
+        self.assertNotIn("task", brief_show)
+        self.assertFalse(brief_show["ready"])
 
 
 if __name__ == "__main__":

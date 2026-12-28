@@ -240,6 +240,19 @@ class T3Features(unittest.TestCase):
         err = recovery.failure("render", {"state": "pending"}, self.root, ValueError("white screen"))
         self.assertEqual([d["id"] for d in err["diagnostics"]], ["rdc", "snapshot"])
 
+    def test_format_plan_collapses_why_and_scopes_tool_entries(self):
+        spec = dict(files=[f"project/client/Assets/Scripts/Mod{i}/F{i}.cs" for i in range(10)], claims=["bug"])
+        raw = selector.plan(spec)
+        compact = selector.format_plan(raw)
+        managed = {g["id"]: g for g in compact["gates"]}["managed"]
+        self.assertEqual(len(managed["why"]), 4)
+        self.assertEqual(managed["why"][-1], "+7 more")
+        used = {t for g in raw["gates"] for t in (*g["tools"], *g.get("diagnostics", ()))}
+        self.assertEqual(set(compact["tool_entries"]), used)
+        self.assertLess(len(compact["tool_entries"]), len(selector.TOOLS))
+        full = selector.format_plan(raw, full=True)
+        self.assertEqual(len({g["id"]: g for g in full["gates"]}["managed"]["why"]), 10)
+
     def test_learning_not_in_unconditional_watched_files(self):
         (self.root / "note.md").write_text("test")
         cfg = dict(mode="verify", files=["project/note.md"], environment="fixture",

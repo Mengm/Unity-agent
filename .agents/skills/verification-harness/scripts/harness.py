@@ -11,13 +11,15 @@ from uuid import uuid4
 
 import learning
 from evaluator import evaluate, inspect_task
-from runner import execute, register, select, status_with_plan
-from selector import atomic_write, load, require
+from runner import execute, gate_view, register, select, status_with_plan
+from selector import atomic_write, format_plan, load, require
 
 
 def parse():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, help="override session storage")
+    parser.add_argument("--brief", action="store_true", help="compact status, pending checks and artifact location")
+    parser.add_argument("--full", action="store_true", help="print full uncollapsed plan reasons or raw state")
     commands = parser.add_subparsers(dest="action", required=True)
     for name in ("plan", "start", "harness", "run", "show", "audit", "verify", "review", "fail", "pivot"):
         p = commands.add_parser(name)
@@ -25,6 +27,8 @@ def parse():
             p.add_argument("id")
         if name in ("plan", "start", "harness"):
             p.add_argument("spec", type=Path)
+        if name == "show":
+            p.add_argument("--gate", help="only this registered check and its execution options")
         if name == "audit":
             learning.options(p)
         if name == "run":
@@ -60,6 +64,17 @@ def emit(data):
     print(json.dumps(data, ensure_ascii=False, indent=2))
 
 
+def public_task(task, *, full=False):
+    if full:
+        return task
+    view = dict(task)
+    view["checks"] = {
+        k: {ck: cv for ck, cv in item.items() if ck != "file_stats"}
+        for k, item in task.get("checks", {}).items()
+    }
+    return view
+
+
 def main():
     args = parse()
     cmd = args.action
@@ -82,7 +97,12 @@ def main():
         spec = load(args.spec)
         spec.setdefault("mode", "verify")
         plan = select(spec)[1]
-        emit(dict(plan, experience=learning.suggest(plan)))
+        out = format_plan(plan, full=args.full)
+        if args.brief:
+            for k in ("inputs", "schema", "scope_delta"):
+                out.pop(k, None)
+        out["experience"] = learning.suggest(plan)
+        emit(out)
         return 0
     home = Path(os.getenv("CODEX_HOME") or Path.home() / ".codex")
     root = (args.root or home / "verification-harness" / "runs").resolve()
@@ -107,6 +127,9 @@ def main():
             task = load(state)
             require(task["id"] == ident and Path(task["workspace"]) == Path.cwd().resolve(),
                     "session ID or workspace mismatch")
+            if cmd == "show" and args.gate:
+                emit(gate_view(task, args.gate))
+                return 0
         vh = None
         plan_data = None
         if cmd in ("start", "harness"):
@@ -127,11 +150,18 @@ def main():
         if vh is None:
             vh, plan_data = status_with_plan(task)
         audit = inspect_task(task, vh=vh)
-        result = dict(id=ident, folder=str(folder), audit=audit)
-        if cmd == "show":
-            result["task"] = task
-        elif cmd != "audit":
-            result["harness"] = task["harness"]
+        if args.brief:
+            h = task.get("harness", {})
+            result = dict(id=ident, folder=str(folder), ready=audit["ready"],
+                          pending=audit["pending"], hold=audit["harness"].get("hold"),
+                          machine=audit["harness"].get("machine", []),
+                          attempt=h.get("last", {}).get("attempt"))
+        else:
+            result = dict(id=ident, folder=str(folder), audit=audit)
+            if cmd == "show":
+                result["task"] = public_task(task, full=args.full)
+            elif cmd != "audit":
+                result["harness"] = task["harness"]
         learning.report(cmd, task, audit, args, result, plan_data=plan_data)
         emit(result)
         if cmd == "audit":
