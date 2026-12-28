@@ -1,6 +1,6 @@
 # Skill 分类索引
 
-本检出共 **93 个 skill，11 类用途**。点击名称可打开对应的 `SKILL.md`。也可以按来源查看 [Matt Pocock 技能导航](#matt-pocock)。
+本检出共 **94 个 skill，11 类用途**。点击名称可打开对应的 `SKILL.md`。也可以按来源查看 [Matt Pocock 技能导航](#matt-pocock)。
 
 未随本检出提供的 `ask-matt`、`report-shadercompile-errors`、`renderdoc-analyze` 按名查找，不计入统计。
 
@@ -11,7 +11,7 @@
 | [Unity 源码与评审](#unity-research) | 3 |
 | [需求规划与任务执行](#planning) | 12 |
 | [架构设计与代码质量](#engineering) | 7 |
-| [Unity 构建发布与包体操作](#build) | 10 |
+| [Unity 构建发布与包体操作](#build) | 11 |
 | [性能采集与内存分析](#performance) | 5 |
 | [图形渲染与资源检查](#graphics) | 7 |
 | [调试、崩溃与设备排障](#debugging) | 14 |
@@ -164,6 +164,7 @@ python -B -X utf8 scripts/generate_agents.py --check
 | [unity-build-packaging](unity-build-packaging/SKILL.md) | 用 Alfred Token 查询打包状态和日志，按授权操作构建。 |
 | [unity-engine-build](unity-engine-build/SKILL.md) | 用 Alfred Token 查询引擎构建状态并分析编译日志。 |
 | [unity-engine-test](unity-engine-test/SKILL.md) | Unity C++ 引擎自测与独立回归，核实候选、隔离运行 NativeTests、解析结果并检查必测覆盖。 |
+| [verify](verify/SKILL.md) | 统一验证 CLI：冻结跨 Git/Perforce 候选，跑测试与构建，日志断言、进程/锁检查、门禁与报告。 |
 
 <a id="performance"></a>
 

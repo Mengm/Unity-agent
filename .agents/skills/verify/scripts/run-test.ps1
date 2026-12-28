@@ -1,14 +1,21 @@
 <#
-Runs a T3 Engine test with one command instead of asking a human to open the Editor.
+Runs one T3 Unity test invocation without asking a human to open the Editor.
 
 Modes:
   Native    Unity.exe -batchmode -nographics -runNativeTests <Filter> -nativeTestsCategory <Categories>
   EditMode  Unity.exe -batchmode -runTests -testPlatform EditMode -testFilter <Filter> -testResults <Results>
+  PlayMode  Unity.exe -batchmode -runTests -testPlatform PlayMode -testFilter <Filter> -testResults <Results>
   Editor    Starts the Editor through Project-T3\UnityStart_test_local.bat (or UnityStart_win.bat)
             for interactive checks; returns immediately after launch.
 
+Paths come from parameters or environment; nothing is machine-specific:
+  -Workspace    workspace root containing Project-T3, jnunity and .validation
+                (default: T3_WORKSPACE, else current directory)
+  -ProjectRoot  Unity project root (default: <Workspace>\Project-T3)
+  -EngineRepo   engine checkout (default: <Workspace>\jnunity)
+
 Examples:
-  .\run-test.ps1 -Mode Native -Filter "AsyncUploadManager. AsyncUploadTexture." -Log F:\T3-FullStack\.validation\mr1\native.log
+  .\run-test.ps1 -Mode Native -Filter "AsyncUploadManager." -Log <workspace>\.validation\<task>\<check>\logs\run.log
   .\run-test.ps1 -Mode EditMode -Filter "JNGame.RenderPipeline.Rendering.RDGSubmissionBoundaryTests"
   .\run-test.ps1 -Mode Editor
 #>
@@ -20,12 +27,19 @@ param(
     [string]$Categories = 'Unit Regression Integration',
     [string]$Log = '',
     [string]$Results = '',
-    [int]$TimeoutMinutes = 120
+    [int]$TimeoutMinutes = 120,
+    [string]$Workspace = '',
+    [string]$ProjectRoot = '',
+    [string]$EngineRepo = ''
 )
 
 $ErrorActionPreference = 'Stop'
-$Project = 'F:\T3-FullStack\Project-T3'
+if (!$Workspace) { $Workspace = if ($env:T3_WORKSPACE) { $env:T3_WORKSPACE } else { (Get-Location).Path } }
+if (!$ProjectRoot) { $ProjectRoot = Join-Path $Workspace 'Project-T3' }
+if (!$EngineRepo) { $EngineRepo = Join-Path $Workspace 'jnunity' }
+$Project = $ProjectRoot
 $Client = Join-Path $Project 'client'
+$Validation = Join-Path $Workspace '.validation\standalone'
 
 function Resolve-Engine([string]$explicit) {
     if ($explicit) {
@@ -33,7 +47,7 @@ function Resolve-Engine([string]$explicit) {
         return $explicit
     }
     $candidates = @(
-        'F:\jnunity\build\WindowsEditor\x64\Release\Unity.exe',
+        (Join-Path $EngineRepo 'build\WindowsEditor\x64\Release\Unity.exe'),
         (Join-Path $Project 'unity\WindowsEditor\Unity.exe')
     )
     foreach ($c in $candidates) {
@@ -61,8 +75,10 @@ if ($Mode -eq 'Editor') {
 $engineExe = Resolve-Engine $Engine
 Assert-ProjectFree
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
-if (!$Log) { $Log = Join-Path $Client "logs\run-test-$stamp.log" }
+if (!$Log) { $Log = Join-Path $Validation "run-test-$stamp.log" }
+New-Item -ItemType Directory -Path (Split-Path -Parent $Log) -Force | Out-Null
 if (!$Results) { $Results = (Join-Path (Split-Path $Log) "run-test-$stamp.xml") }
+New-Item -ItemType Directory -Path (Split-Path -Parent $Results) -Force | Out-Null
 if ($Mode -ne 'Native' -and !$Filter) { throw "-Filter is required for $Mode." }
 
 $common = @('-buildTarget', 'win64', '-projectPath', $Client, '-logFile', $Log)

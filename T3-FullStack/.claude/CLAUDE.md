@@ -7,7 +7,7 @@
 
 - 引擎编译：`cd F:\jnunity && ./jam WinEditor -sCONFIG=release`
 - 引擎原生测试：`F:\jnunity\build\WindowsEditor\x64\Release\Unity.exe -batchmode -nographics -runNativeTests <filter> -nativeTestsCategory Unit Regression Integration -logFile <log>`
-- 一条命令跑测试：`.\scripts\run-test.ps1 -Mode Native -Filter "<filter>" -Log <log>`，或 `-Mode EditMode -Filter <class>`；`-Mode Editor` 启动本地测试编辑器。脚本在 `F:\T3-FullStack\scripts\run-test.ps1`（仓库内 `T3-FullStack/scripts`）。
+- 一条命令跑测试：`py -3 -B -X utf8 F:\Agents\Unity-agent\.agents\skills\verify\scripts\verify.py run native|editmode --task <task> --check <id> --filter "<filter>"`；对应脚本 `run-test.ps1`、`jn-build-test.ps1`、`t3-env.ps1` 已归档在 `.agents/skills/verify/scripts/`，结果写 `<workspace>\.validation\<task>\<check>\result.json`。
 - 启动 T3 编辑器：复制 `Project-T3\UnityStart_win.bat` 为同目录 `UnityStart_test_local.bat`，仅替换引擎路径；不覆盖原脚本、不 `p4 add`。
 - 修改 UPM 包时：`p4 edit` 后把 `Project-T3\client\Packages\manifest.json` 的包引用改为 `file:F:/jnunity-packages/<包目录>`，交付前列明并排除 P4 提交。
 - P4：受控文件先 `p4 edit`/`p4 add`/`p4 delete`；只有用户明确要求才 `p4 submit`。
