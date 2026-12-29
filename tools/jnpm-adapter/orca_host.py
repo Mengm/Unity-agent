@@ -21,6 +21,7 @@ RULES = Path(__file__).resolve().parent / 'protocol/orca-host.md'
 PREFIX = 'orca_session_id:'
 BOT = 'Unity工程协调官'
 PROTOCOL = '2.4'
+EXPERIMENT_POLICY = 'experiment-v1'
 IDLE_SECONDS = 300
 TURN_CHECK_SECONDS = 20
 HANDOFF_REF = '--id {handoff_message_id}'
@@ -125,16 +126,23 @@ def handoff(root, job, mode, marker):
     goals = {
         'plan': ('只读方案验证。核查文档、Git 历史和目标版本覆盖，独立复核后仅请真人确认方案。'
                  '禁止实施、构建、复现、回写和外发。'),
-        'resolve': ('授权本单取证、读构建日志、下载同版辅助文件和包体、解压、安装、启动、复现、构建和测试。'
-                    '确认当前缺陷和根因后直接修复，不等待真人审批。独立评审和必测须通过同一候选。'
+        'resolve': (f'按 {EXPERIMENT_POLICY} 调查，告知目标制定员将主动实验和证据纳入判据。'
+                    '授权本单取证、读构建日志、下载同版辅助文件和包体、解压、安装、启动、复现、临时插桩、构建和测试。'
+                    '静态分析后主动执行可区分假设的最小实验，整包受阻就试更小的对照。仅缺历史写入栈不能结束。'
+                    '用基线实验或源码因果链确认当前可达路径的相关缺陷，能验证修正时直接修复，无须唯一还原历史事故，不等待真人审批。'
+                    '独立评审和必测须通过同一候选。'
                     '授权在本单专用 Git 分支提交、推送并创建草稿 MR，核实目标和提交后以 verified 回传 mrs 链接。'
-                    '无法确认问题或根因时直接结束调查，说明证据和缺口，回复 done / unresolved，不等补证，不改工程。'
+                    '实验后仍无可修复证据或确实受阻则 done / unresolved，不等补证。'
+                    'verified 和 unresolved 的回执须附协议规定的 investigation，校验失败按提示补齐实际证据。'
                     '禁止合入、发布、部署、P4 提交和工单回写。'),
     }
     goal = (f"仅处理 T3 #{job['issue']} 第 {job['generation']} 轮，项目5029、类型19、待修复14、"
             f"指派人ID {job['owner']}、退回 {job['reverts']} 次。{goals[mode]}"
             f'用 "{sys.executable}" -B -X utf8 "{JNPM_CLI}" call 静默核单，'
             f'按 "{(JNPM_CLI.parents[1] / "SKILL.md").as_posix()}" 只读核对字段、正文和必要评论。')
+    if mode == 'resolve' and job.get('previous_tag'):
+        goal += (f"本轮是用户指定的重查。先只读核对相关仓库本地 codex/{job['issue']}-* 分支有无本单候选。"
+                 '已有候选仅作证据，保留原分支，不直接推送。核实当前基线和实加载产物，优先验证上轮未覆盖的路径。')
     if mode == 'resolve' and job.get('dumps'):
         goal += ('本轮补查原始 Minidump。逐事件只读核对下列本机原件的 SHA256、客户端时间和异常线程，'
                  '用转储复核原结论，记录实际覆盖和缺口。不得删除或外发原件。'
@@ -148,7 +156,10 @@ def handoff(root, job, mode, marker):
             '核实后将 Task Goal v1 和判据（AC1 起）存入内部记录，按最新版逐项留证。'
             '按协议验收或明确终止后先给用户一次结论，'
             f'按协议保存一次本地回执，文件前缀为 {marker}。结果不明只用相同内容重试本地命令。')
-    return dict(delivery='local', goal=prompt)
+    spec = dict(delivery='local', goal=prompt)
+    if mode == 'resolve':
+        spec['investigation_policy'] = EXPERIMENT_POLICY
+    return spec
 
 
 def bind_handoff(rows, run):
@@ -165,6 +176,27 @@ def bind_handoff(rows, run):
     run.update(chat=target[len(PREFIX):], message=root['id'], sequence=root['sequence'])
 
 
+def validate_investigation(proof, result):
+    """Enforce the evidence envelope, not the truth of the Bot's engineering claims."""
+    formats = {
+        'experiment': {'hypothesis', 'action', 'observation', 'control', 'evidence'},
+        'blocked': {'attempt', 'blocker', 'fallback', 'evidence'},
+        'excluded': {'reason', 'evidence'},
+    }
+    if not isinstance(proof, dict) or not isinstance(proof.get('kind'), str):
+        raise ValueError('experiment-v1 requires investigation.kind and evidence; see orca-host.md')
+    kind = proof['kind']
+    if kind not in formats or (result == 'verified' and kind != 'experiment'):
+        raise ValueError('expected experiment, blocked or excluded; verified requires experiment')
+    fields = formats[kind] | {'kind'}
+    if result == 'verified':
+        fields.add('regression')
+    if set(proof) != fields or any(not isinstance(v, str) or not v.strip() for v in proof.values()):
+        raise ValueError(f'investigation.{kind} requires nonempty fields: {", ".join(sorted(fields))}')
+    if kind == 'excluded' and proof['reason'] not in ('already_fixed', 'not_applicable', 'owner_stop'):
+        raise ValueError('excluded requires already_fixed, not_applicable or owner_stop with evidence')
+
+
 def validate_receipt(data, run):
     if not isinstance(data, dict):
         raise ValueError('expected a receipt object')
@@ -175,6 +207,10 @@ def validate_receipt(data, run):
         raise ValueError('receipt exceeds or misses goal')
     needs_mrs = run['protocol'] == '2.4' and result == 'verified'
     fields = {'status', 'result', 'summary'}
+    # Bind to the saved Goal. Never change the receipt contract of an in-flight repair.
+    if run.get('investigation_policy') == EXPERIMENT_POLICY and result in ('verified', 'unresolved'):
+        validate_investigation(data.get('investigation'), result)
+        fields.add('investigation')
     if needs_mrs:
         fields.add('mrs')
     if set(data) != fields:
@@ -270,10 +306,10 @@ class Host:
             for tag, dumps in evidence.items():
                 row = db.execute('SELECT data FROM handoffs WHERE tag=? AND active IS NULL', (tag,)).fetchone()
                 old = json.loads(row[0]) if row else {}
-                if (not dumps or old.get('mode') != 'resolve' or old['status'] != 'done'
+                if (not isinstance(dumps, list) or old.get('mode') != 'resolve' or old['status'] != 'done'
                         or old['receipt']['result'] != 'unresolved' or old['job']['owner'] != loop.owner
                         or old['workspace'] != str(self.root) or old['name'] != self.name):
-                    raise ValueError('expected an unresolved repair with evidence for this account')
+                    raise ValueError('expected an unresolved repair for this account and a list of optional dumps')
                 job = old['job']
                 changed = db.execute("""UPDATE q.jobs SET current=0 WHERE key=? AND chat=? AND issue=?
                                         AND state='done' AND current=1""", (job['key'], tag, job['issue']))
@@ -347,11 +383,12 @@ class Host:
         # The lane and the queue claim commit together, before any external action.
         with transaction(self.path) as db:
             db.execute('ATTACH DATABASE ? AS q', (str(loop.path),))
-            retry = db.execute('SELECT dumps FROM reinvestigations WHERE job_key=?', (job['key'],)).fetchone()
+            retry = db.execute('SELECT original_tag,dumps FROM reinvestigations WHERE job_key=?',
+                               (job['key'],)).fetchone()
             if retry:
                 if mode != 'resolve':
                     raise ValueError('reinvestigation requires resolve')
-                job['dumps'] = json.loads(retry[0])
+                job.update(previous_tag=retry['original_tag'], dumps=json.loads(retry['dumps']))
             tag = f'JNPM-{issue}-{uuid.uuid4().hex}'
             run = dict(tag=tag, mode=mode, job=job, workspace=str(self.root), bot=bot, name=self.name,
                        protocol=PROTOCOL, prompt=bootstrap(self.root, mode, tag), chat=None, message=None,
