@@ -22,6 +22,8 @@ import dispatcher
 
 
 MR = 'https://code.example.org/team/repo/merge_requests/42'
+EXPERIMENT = dict(kind='experiment', hypothesis='任务晚于队列关闭', action='先关闭再排空',
+                  observation='触发失效访问', control='正常排空后关闭通过', evidence='AC2 日志')
 
 
 class LocalOrca:
@@ -797,6 +799,53 @@ class HostedTests(HostFixture):
 
 
 class DurableTests(HostFixture):
+    def test_experiment_policy_rejects_incomplete_claims_before_commit(self):
+        result = self.host.start('resolve', self.loop, 80001)
+        self.assertEqual('experiment-v1', self.host.current()['investigation_policy'])
+        for text in ('experiment-v1', '临时插桩', '最小实验', '无须唯一还原历史事故', 'investigation'):
+            self.assertIn(text, self.call.goal)
+        blocked = dict(kind='blocked', attempt='目标服启动', blocker='无节点',
+                       fallback='离线用例缺协议数据', evidence='启动记录 AC3')
+        invalid = [None, {}, dict(kind='static'), dict(EXPERIMENT, control=' '),
+                   dict(EXPERIMENT, action=[]), dict(blocked, fallback=''),
+                   dict(kind='excluded', reason='unknown', evidence='缺日志')]
+        for proof in invalid:
+            with self.subTest(proof=proof), self.assertRaises(ValueError):
+                self.store(investigation=proof)
+        for proof in (EXPERIMENT, blocked, dict(kind='excluded', reason='already_fixed', evidence='MR')):
+            with self.assertRaises(ValueError):
+                self.store('verified', mrs=[MR], investigation=proof)
+        self.assertIsNone(self.host.receipt(self.host.current()))
+        self.store(investigation=blocked)
+        done = self.host.collect(self.loop, expected_tag=result['tag'])
+        self.assertEqual(blocked, done['receipt']['investigation'])
+        self.assertEqual(80002, self.host.start('resolve', self.loop, None)['issue'])
+
+    def test_saved_legacy_local_goal_and_read_only_plan_do_not_require_experiments(self):
+        with patch('orca_host.handoff', return_value=dict(delivery='local', goal='/goal JNPM V2.4 [resolve]')):
+            self.host.start('resolve', self.loop, 80001)
+        self.store()
+        other = Host(self.root, self.root, self.call)
+        self.assertNotIn('investigation', other.collect(self.loop)['receipt'])
+        other.start('plan', self.loop, 80002)
+        self.assertNotIn('experiment-v1', self.call.goal)
+        self.assertNotIn('临时插桩', self.call.goal)
+        with self.assertRaises(ValueError):
+            self.store('planned', investigation=EXPERIMENT)
+        self.store('planned')
+        self.assertEqual('planned', other.collect(self.loop)['receipt']['result'])
+
+    def test_protocol_examples_match_the_new_goals(self):
+        from orca_host import RULES, validate_receipt
+        examples = [json.loads(line.split(' ', 1)[1]) for line in RULES.read_text(encoding='utf8').splitlines()
+                    if line.startswith('<原标记> ')]
+        self.assertEqual({'experiment', 'blocked', 'excluded'},
+                         {row['investigation']['kind'] for row in examples if row['result'] == 'unresolved'})
+        for row in examples:
+            mode = 'plan' if row['result'] == 'planned' else 'resolve'
+            validate_receipt(row, dict(mode=mode, protocol='2.4',
+                             **handoff(self.root, dict(issue=1, generation=1, owner=77, reverts=0), mode, 'tag')))
+
     def test_failed_model_without_receipt_releases_and_continues(self):
         self.call.goal_outcome = 'failure'
         self.call.state = None  # Orca recorded an error as the last entry, not a response.
@@ -856,6 +905,22 @@ class DurableTests(HostFixture):
         recovered = Host(self.root, self.root, self.call)
         self.assertEqual('end-request', recovered.collect(self.loop)['receipt']['request_id'])
 
+    def test_requeue_without_dumps_runs_once_with_current_experiment_policy(self):
+        with patch('orca_host.handoff', return_value=dict(delivery='local', goal='/goal JNPM V2.4 [resolve]')):
+            old = self.host.start('resolve', self.loop, 80001)
+        self.store()
+        self.host.collect(self.loop)
+        self.assertEqual([80001], self.host.requeue(self.loop, {old['tag']: []}))
+        self.host.start('resolve', self.loop, 80001)
+        run = self.host.current()
+        self.assertEqual(old['tag'], run['job']['previous_tag'])
+        self.assertEqual('experiment-v1', run['investigation_policy'])
+        self.assertIn('codex/80001-', self.call.goal)
+        self.assertNotIn('原始 Minidump', self.call.goal)
+        self.store()
+        self.host.collect(self.loop)
+        self.assertEqual([80002], [row['issue'] for row in self.loop.scan()['pending']])
+
     def test_requeue_unresolved_preserves_previous_result_and_attaches_only_its_dumps(self):
         old = self.host.start('resolve', self.loop, 80001)
         self.store()
@@ -883,6 +948,9 @@ class DurableTests(HostFixture):
 
     def store(self, result='unresolved', **fields):
         run = self.host.current()
+        if run.get('investigation_policy') and result in ('verified', 'unresolved'):
+            proof = dict(EXPERIMENT, regression='原路径与正常路径通过') if result == 'verified' else EXPERIMENT
+            fields.setdefault('investigation', proof)
         body = run['tag'] + ' ' + json.dumps(dict(status='done', result=result, summary='结论', **fields))
         return record(self.host.path, run['tag'], run['chat'], run['message'], body)
 
@@ -896,6 +964,13 @@ class DurableTests(HostFixture):
         body.write_text(result['tag'] + ' {"status":"done","result":"unresolved","summary":"证据不足"}',
                         encoding='utf-8-sig')
         env = dict(os.environ, HOME=str(self.root), USERPROFILE=str(self.root))
+        rejected = subprocess.run([*shlex.split(command), str(body)], env=env, cwd=self.root,
+                                  capture_output=True, encoding='utf-8', timeout=15)
+        self.assertNotEqual(0, rejected.returncode)
+        self.assertIn('investigation', rejected.stderr)
+        self.assertIsNone(host.receipt(host.current()))
+        body.write_text(result['tag'] + ' ' + json.dumps(dict(status='done', result='unresolved',
+                        summary='证据不足', investigation=EXPERIMENT), ensure_ascii=False), encoding='utf-8-sig')
         ids = []
         for _ in range(2):
             output = subprocess.check_output([*shlex.split(command), str(body)], env=env, cwd=self.root,
@@ -1010,7 +1085,8 @@ class DurableTests(HostFixture):
 
     def test_bound_immutable_result(self):
         run = self.host.start('resolve', self.loop, 80001)
-        body = run['tag'] + ' {"status":"done","result":"unresolved","summary":"结论"}'
+        body = run['tag'] + ' ' + json.dumps(dict(status='done', result='unresolved', summary='结论',
+                                                  investigation=EXPERIMENT))
         for chat, message, value in [('other', 'root', body), (run['chat'], 'other', body),
                                      (run['chat'], 'root', 'wrong ' + body),
                                      (run['chat'], 'root', body[:-1] + ',"summary":"x"}')]:
